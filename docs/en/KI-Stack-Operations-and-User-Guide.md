@@ -1,4 +1,4 @@
-# KI-Stack 2.19.0 operations and user guide
+# KI-Stack 2.20.0 operations and user guide
 
 ## Normal operation
 
@@ -53,7 +53,7 @@ SearXNG is reachable through nginx at `/searxng`, proxying to a local `uwsgi`-ho
 
 ## OpenWebUI
 
-The Agent Pack is `1.9.0` and the Visual Pack is `2.0.5`.
+The Agent Pack is `1.10.0` and the Visual Pack is `2.0.5`.
 
 Current managed-profile policy:
 
@@ -67,7 +67,7 @@ Images remain visible chat content. MP4 output remains exactly one persistent do
 
 ## MCP Runtime and Local Control
 
-MCP Runtime `0.1.0` is the primary terminal and host-control backend for MCP-enabled KI-Stack profiles. It runs locally on `127.0.0.1:8021` through Open WebUI's MCP tool-server mechanism.
+MCP Runtime `0.3.0` is the primary terminal and host-control backend for MCP-enabled KI-Stack profiles. It runs locally on `127.0.0.1:8021` through Open WebUI's MCP tool-server mechanism.
 
 It exposes the managed tool surface for command execution, process control, filesystem operations, search, and file display. KI-Stack 2.16 builds Local Control on that same runtime rather than introducing another Windows-control service.
 
@@ -79,6 +79,8 @@ Operationally this means:
 - no second Local-Control port, runtime, or credential exists.
 
 The MCP Runtime is installed and reconciled by the Complete Installer. Since 2.18, the central start (`Start-KIStack.cmd`) also covers MCP Runtime: it starts before Open WebUI and is proven healthy through the existing MCP health contract; if that fails, Open WebUI is not started. The central stop stops Open WebUI first, MCP Runtime last. A target without MCP Runtime installed is unaffected.
+
+Direct lifecycle actions (`tools\mcp-runtime\current\Invoke-KIStackMcpRuntime.ps1 -Action ...`), as of 2.20: `Status` is cheap (PID, process identity, listener; no MCP handshake); `Health` runs the real MCP `initialize` + `list_tools` check including the expected tool surface; `Start` waits for the listener and runs exactly one health check; `Stop` stops only the verified process and needs no health check. The Desktop Control `ui_*` tools and `ui_execute_workflow` (several `ui_*` steps in one call) run on this same runtime; changing the chat model needs no rebuild of either.
 
 ## Native Memory
 
@@ -228,7 +230,7 @@ A first-time WSL2 activation on a genuinely empty machine can require a Windows 
 - **SearXNG appears unreachable**: check `systemctl status ki-stack-searxng uwsgi nginx valkey-server` inside the WSL Debian distribution; either `ki-stack-searxng` or `uwsgi` being active and healthy on port 8888 is a valid, expected state.
 - **An Open WebUI API-dependent step reports a credential-related Pending/Blocked state**: run `Test-KIStackOpenWebUICredential.ps1`. If no valid credential exists, bootstrap it with `Initialize-KIStackOpenWebUICredential.ps1`; do not fall back to a separately maintained temporary API key.
 
-The last complete, successful, physical Greenfield installation on an empty target was verified with Complete Installer 2.4.0. Later releases through 2.19.0 add regression, package, component, upgrade/reconcile, and real-target evidence but do not claim a newer complete empty-target Windows Greenfield run.
+The last complete, successful, physical Greenfield installation on an empty target was verified with Complete Installer 2.4.0. Later releases through 2.20.0 add regression, package, component, upgrade/reconcile, and real-target evidence but do not claim a newer complete empty-target Windows Greenfield run.
 
 ## Known open items
 

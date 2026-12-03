@@ -215,7 +215,7 @@ function Test-KIMcpRuntimeDeployed {
     # Source <-> Target by SHA256 (Test-KIMcpRuntimeSourceParity), so a changed payload at an
     # unchanged component VERSION is correctly reported non-compliant instead of skipped. Omitted
     # => the previous, weaker "is the target internally self-consistent" behaviour only.
-    param([Parameter(Mandatory)][string]$TargetRoot, [string]$ExpectedVersion = '0.2.0', [string]$SourceRoot)
+    param([Parameter(Mandatory)][string]$TargetRoot, [string]$ExpectedVersion = '0.3.0', [string]$SourceRoot)
     $p = Get-KIMcpRuntimeInstallPaths -TargetRoot $TargetRoot
     if (-not (Test-Path -LiteralPath $p.packageRoot -PathType Container)) { return [pscustomobject]@{ ok = $false; reason = 'package-root-missing'; paths = $p } }
     if (-not (Test-Path -LiteralPath $p.versionStamp -PathType Leaf)) { return [pscustomobject]@{ ok = $false; reason = 'version-stamp-missing'; paths = $p } }

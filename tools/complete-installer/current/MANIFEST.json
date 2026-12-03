@@ -2,19 +2,19 @@
   "schemaVersion": "2.0",
   "packageId": "KI-STACK-COMPLETE-INSTALLER",
   "name": "KI-Stack Complete Installer",
-  "version": "2.19.0",
-  "status": "ComponentIsolation_VersionRegistry_ReleaseAttestation_CodexLocalIsolatedHome_OpenWebUICredentialBootstrap_ResearchAgentWebSearchValidation_McpRuntimePersistentPackageDelivery_DesktopControlMcpToolIntegration",
-  "baseVersion": "2.18.2",
+  "version": "2.20.0",
+  "status": "ComponentIsolation_VersionRegistry_ReleaseAttestation_CodexLocalIsolatedHome_OpenWebUICredentialBootstrap_ResearchAgentWebSearchValidation_McpRuntimePersistentPackageDelivery_DesktopControlMcpToolIntegration_DeterministicUiWorkflow_McpLifecycleHealth_ProviderAgnosticModelSelection",
+  "baseVersion": "2.19.0",
   "components": {
     "comfyUI": "1.2.4",
     "visualModelsWorkflows": "2.0.3",
-    "openWebUIAgentPack": "1.9.0",
+    "openWebUIAgentPack": "1.10.0",
     "openWebUIVisualPack": "2.0.5",
     "codexLocal": "0.2.1",
     "rag": "0.4.0"
   },
   "modelPolicy": {
-    "chatLlm": "Heretic only",
+    "chatLlm": "Heretic as installer default; operator-selectable",
     "embedding": "Nomic only",
     "comfyUI": ["Z-Image Turbo","WAN2.2 T2V 14B","LightX2V high 4-step LoRA","LightX2V low 4-step LoRA"]
   },

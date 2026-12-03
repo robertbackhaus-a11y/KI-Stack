@@ -153,12 +153,12 @@ try {
     $mcpSourceRoot = Join-Path $repoRoot 'tools/mcp-runtime/current'
     $mcpZip = New-KIPVCRealPayload -SourceRoot $mcpSourceRoot -Definition $mcpDefinition -Destination (Join-Path $scratchBase 'mcpruntime')
     $mcpResult = Test-KICompletePayloadVersionContract -ComponentContract $realComponents -PayloadDefinition $mcpDefinition -PayloadZipPath $mcpZip
-    $checks.realMcpRuntime020Passes = [ordered]@{
+    $checks.realMcpRuntime030Passes = [ordered]@{
         ok = [bool]$mcpResult.ok
         checkedMcpRuntime = (@($mcpResult.checkedComponents) -contains 'mcp-runtime')
-        declaredFileIsV020 = ([string]$mcpDefinition.file -eq 'KI-Stack-MCP-Runtime-v0.2.0.zip')
+        declaredFileIsV030 = ([string]$mcpDefinition.file -eq 'KI-Stack-MCP-Runtime-v0.3.0.zip')
     }
-    if ($checks.realMcpRuntime020Passes.Values -contains $false) { $fail.Add('realMcpRuntime020Passes failed: ' + ($mcpResult.failures -join '; ')) }
+    if ($checks.realMcpRuntime030Passes.Values -contains $false) { $fail.Add('realMcpRuntime030Passes failed: ' + ($mcpResult.failures -join '; ')) }
 
     $dcDefinition = @($realPayloads.payloads | Where-Object key -eq 'DesktopControl')[0]
     $dcSourceRoot = Join-Path $repoRoot 'tools/desktop-control/current'
@@ -190,7 +190,7 @@ try {
     # === 7: negative control on the REAL contract -- reverting to the old, stale filename/
     #        archiveRoot against the SAME real, freshly-built zip must fail (proves the gate
     #        would have caught the actual 2.19.0 defect before this fix). =======================
-    $staleMcpDefinition = [pscustomobject]@{ key = 'McpRuntime'; source = $mcpDefinition.source; file = 'KI-Stack-MCP-Runtime-v0.1.0.zip'; archiveRoot = 'KI-Stack-MCP-Runtime-v0.1.0'; required = $true }
+    $staleMcpDefinition = [pscustomobject]@{ key = 'McpRuntime'; source = $mcpDefinition.source; file = 'KI-Stack-MCP-Runtime-v0.2.0.zip'; archiveRoot = 'KI-Stack-MCP-Runtime-v0.2.0'; required = $true }
     $staleResult = Test-KICompletePayloadVersionContract -ComponentContract $realComponents -PayloadDefinition $staleMcpDefinition -PayloadZipPath $mcpZip
     $checks.negativeControlStaleMcpRuntimeFilenameFails = [ordered]@{ notOk = (-not [bool]$staleResult.ok) }
     if ($checks.negativeControlStaleMcpRuntimeFilenameFails.Values -contains $false) { $fail.Add('negativeControlStaleMcpRuntimeFilenameFails failed -- gate would not have caught the real defect') }

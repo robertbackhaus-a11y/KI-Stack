@@ -353,7 +353,7 @@ function New-AgentPackModelForm {
         skillIds = @()
         functionIds = @()
         managedBy = 'KI-STACK-OPENWEBUI-AGENT-PACK'
-        agentPackVersion = '1.9.0'
+        agentPackVersion = '1.10.0'
     }
     $builtinToolsProperty = $Definition.PSObject.Properties['builtinTools']
     if ($null -ne $builtinToolsProperty -and $null -ne $builtinToolsProperty.Value) {
