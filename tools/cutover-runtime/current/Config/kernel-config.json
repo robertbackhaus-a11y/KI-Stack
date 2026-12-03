@@ -160,7 +160,7 @@
     "openWebUI": {
       "enabled": true,
       "packageName": "open-webui",
-      "version": "0.11.3",
+      "version": "0.11.4",
       "minimumSupportedVersion": "0.11.3",
       "maximumSupportedVersion": null,
       "venv": "C:\\KI-Stack\\python\\venvs\\openwebui",

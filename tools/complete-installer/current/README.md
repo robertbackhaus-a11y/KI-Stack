@@ -4,9 +4,9 @@
 
 The current package provides the complete managed KI-Stack state through release 2.19.0. Its current architecture includes:
 
-- Open WebUI `0.11.3` as reference/minimum supported version; supported newer installations are preserved and never automatically downgraded.
+- Open WebUI `0.11.4` as reference version and `0.11.3` as minimum supported version; supported newer installations are preserved and never automatically downgraded.
 - ComfyUI `v0.34.0` as reference/minimum supported version; supported newer installations are preserved.
-- Desktop Control 0.1.0 with central WinApp 0.6.1 as the controlled Windows UIA layer; semantic operations with policy, target, secret, audit, and independent postcondition verification. MCP wiring remains intentionally deferred in 2.18.
+- Desktop Control 0.1.1 with central WinApp 0.6.1 as the controlled Windows UIA layer; semantic operations with policy, target, secret, audit, and independent postcondition verification. MCP wiring remains intentionally deferred in 2.18.
 - Codex Local `0.2.1` with isolated `CODEX_HOME`.
 - RAG `0.4.0` with global and project-scoped Knowledge collections.
 - OpenWebUI Agent Pack `1.9.0`.
