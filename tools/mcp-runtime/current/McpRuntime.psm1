@@ -853,7 +853,12 @@ function Get-KIMcpRuntimeOpenWebUIToolServerEntry {
             auth_type = 'bearer'
             key = $plain
             config = [ordered]@{ access_grants = @(); enable = $true }
-            info = [ordered]@{ id = [string]$Config.toolServerId; managedBy = 'KI-STACK-MCP-RUNTIME' }
+            info = [ordered]@{
+                id = [string]$Config.toolServerId
+                name = 'KI-Stack MCP Runtime'
+                description = 'Terminal-, Datei- und Desktop-Control-Tools (MCP, lokal)'
+                managedBy = 'KI-STACK-MCP-RUNTIME'
+            }
         }
     } finally {
         $plain = $null
@@ -881,7 +886,18 @@ function Register-KIMcpRuntimeOpenWebUI {
     }
     $status = 'Registered'
     if ($ownIndex -ge 0) {
-        $unchanged = ($existingList[$ownIndex].url -eq $desiredEntry.url) -and ($existingList[$ownIndex].key -eq $desiredEntry.key)
+        $existingName = $null
+        if (
+            $null -ne $existingList[$ownIndex].info -and
+            $null -ne $existingList[$ownIndex].info.PSObject.Properties['name']
+        ) {
+            $existingName = [string]$existingList[$ownIndex].info.name
+        }
+
+        $unchanged = `
+            ($existingList[$ownIndex].url -eq $desiredEntry.url) -and `
+            ($existingList[$ownIndex].key -eq $desiredEntry.key) -and `
+            ($existingName -eq $desiredEntry.info.name)
         if ($unchanged) { return [pscustomobject]@{ passed = $true; status = 'Unchanged'; toolServerId = [string]$config.toolServerId; mutatesTarget = $false } }
         $existingList[$ownIndex] = $desiredEntry
         $status = 'Updated'

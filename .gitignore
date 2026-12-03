@@ -42,3 +42,6 @@ venv/
 # the environment a real OpenWebUI process is started from) -- a local runtime artifact, never a
 # repository input, never referenced by any KI-Stack script.
 .webui_secret_key
+
+# Runtime process IDs
+*.pid
