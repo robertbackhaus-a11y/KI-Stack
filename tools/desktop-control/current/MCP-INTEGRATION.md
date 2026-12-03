@@ -68,8 +68,17 @@ guard, target contract, audit and postcondition verification stay authoritative 
 orchestration logic lives in `DesktopControl.psm1`. The allowed operation list is explicit and
 fail-closed (a workflow with any other operation is rejected before any step runs). A
 `success:false` step is retried at most once (two attempts); if it still fails, or the transport
-raises, the workflow stops and later steps are not executed. No window/element cache in this
-phase: every step resolves its target fresh.
+raises, the workflow stops and later steps are not executed.
+
+2.20 Phase 2 adds a **workflow-local window context** (not a cache, nothing persisted): within
+one call the runner keeps only the `target.hwnd` this component returned for a successful
+window-bound step, and adds it to later steps that give no `hwnd` and no different window
+criteria. Explicit request values always win. No UIA/WinApp element objects, selectors or element
+handles are kept; every step is still resolved, contract-checked and verified here, so this
+component remains the sole policy/verification authority. If an enriched step fails with
+`WindowNotFound`, `WindowAmbiguous` or `WindowContractFailed`, the context is dropped and the
+step's single allowed retry is used for one fresh attempt without the cached `hwnd` (only if the
+step itself carries `application` or `titlePattern`).
 
 ## Contract the integration honours
 

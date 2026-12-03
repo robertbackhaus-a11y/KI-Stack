@@ -124,6 +124,103 @@ class ExecuteWorkflowTests(unittest.TestCase):
         self.assertEqual(workflow.ALLOWED_WORKFLOW_OPERATIONS, frozenset(uitools.UI_TOOL_TO_OPERATION.values()))
 
 
+def _ok_window(operation: str, hwnd: str) -> dict[str, Any]:
+    # Real Desktop Control success shape: target.hwnd from its own unique window resolution.
+    return {"operation": operation, "success": True, "status": "OK", "target": {"hwnd": hwnd, "title": "Inbox"},
+            "result": {"matchCount": 1, "matches": [{"selector": "sel-7", "name": "New mail"}]}}
+
+
+def _step(step_id: str, operation: str, **request: Any) -> workflow.UiWorkflowStep:
+    return workflow.UiWorkflowStep(id=step_id, operation=operation, request=request)
+
+
+ELEMENT = {"name": "New mail", "controlType": "Button"}
+OUTLOOK = {"application": "outlook", "expectedProcessName": "outlook"}
+
+
+class WindowContextTests(unittest.TestCase):
+    """2.20 Phase 2: workflow-local window context (hwnd only), no element/selector caching."""
+
+    def test_resolved_hwnd_is_reused_by_following_steps(self) -> None:
+        steps = [_step("find", "find_element", element=ELEMENT, **OUTLOOK),
+                 _step("open", "invoke", element=ELEMENT),
+                 _step("wait", "wait_for", element={"name": "Subject"})]
+        invoker = FakeInvoker([_ok_window("find_element", "123456"), _ok_window("invoke", "123456"), _ok_window("wait_for", "123456")])
+        result = workflow.execute_workflow("wf", steps, invoker)
+        self.assertTrue(result["success"])
+        self.assertEqual(invoker.calls[1][1], {"element": ELEMENT, "hwnd": "123456", **OUTLOOK})
+        self.assertEqual(invoker.calls[2][1]["hwnd"], "123456")
+        self.assertEqual((result["contextHits"], result["contextRefreshes"]), (2, 0))  # invoke kept the context
+
+    def test_explicit_hwnd_and_other_window_criteria_are_never_overridden(self) -> None:
+        steps = [_step("find", "find_element", element=ELEMENT, **OUTLOOK),
+                 _step("explicit", "get_value", element=ELEMENT, hwnd="999"),
+                 _step("other-window", "find_element", element=ELEMENT, titlePattern="Untitled - Message")]
+        invoker = FakeInvoker([_ok_window("find_element", "123456"), _ok_window("get_value", "999"), _ok_window("find_element", "555")])
+        result = workflow.execute_workflow("wf", steps, invoker)
+        self.assertEqual(invoker.calls[1][1], {"element": ELEMENT, "hwnd": "999"})
+        self.assertEqual(invoker.calls[2][1], {"element": ELEMENT, "titlePattern": "Untitled - Message"})
+        self.assertEqual(result["contextHits"], 0)
+
+    def test_window_invalidation_drops_context_and_fresh_retry_refreshes_it(self) -> None:
+        steps = [_step("find", "find_element", element=ELEMENT, **OUTLOOK),
+                 _step("open", "invoke", element=ELEMENT, application="outlook"),
+                 _step("wait", "wait_for", element=ELEMENT)]
+        gone = {"success": False, "status": "WindowNotFound", "target": {"windowMatchCount": 0}}
+        invoker = FakeInvoker([_ok_window("find_element", "123456"), gone, _ok_window("invoke", "777"), _ok_window("wait_for", "777")])
+        result = workflow.execute_workflow("wf", steps, invoker)
+        self.assertTrue(result["success"])
+        self.assertEqual(invoker.calls[1][1]["hwnd"], "123456")
+        self.assertEqual(invoker.calls[2][1], {"element": ELEMENT, "application": "outlook"})  # fresh: no cached hwnd
+        self.assertEqual(invoker.calls[3][1]["hwnd"], "777")  # refreshed context
+        self.assertEqual((result["steps"][1]["attempts"], result["retries"]), (2, 1))
+        self.assertEqual((result["contextHits"], result["contextRefreshes"]), (2, 1))
+
+    def test_failed_fresh_retry_ends_workflow_at_two_attempts(self) -> None:
+        steps = [_step("find", "find_element", element=ELEMENT, **OUTLOOK),
+                 _step("open", "invoke", element=ELEMENT, application="outlook"),
+                 _step("never", "focus", element=ELEMENT)]
+        gone = {"success": False, "status": "WindowNotFound"}
+        invoker = FakeInvoker([_ok_window("find_element", "123456"), gone, dict(gone)])
+        result = workflow.execute_workflow("wf", steps, invoker)
+        self.assertEqual(result["failedStep"], "open")
+        self.assertEqual(len(invoker.calls), 3)  # no third attempt, "never" not executed
+        self.assertEqual(result["steps"][1]["attempts"], 2)
+        self.assertEqual(result["steps"][2]["state"], "pending")
+        self.assertEqual(result["contextRefreshes"], 0)
+
+    def test_invalidation_without_own_window_criteria_does_not_retry_blindly(self) -> None:
+        steps = [_step("find", "find_element", element=ELEMENT, **OUTLOOK), _step("open", "invoke", element=ELEMENT)]
+        invoker = FakeInvoker([_ok_window("find_element", "123456"), {"success": False, "status": "WindowContractFailed"}])
+        result = workflow.execute_workflow("wf", steps, invoker)
+        self.assertEqual(len(invoker.calls), 2)
+        self.assertEqual(result["failedStep"], "open")
+
+    def test_mutating_business_failure_keeps_context_for_normal_retry(self) -> None:
+        steps = [_step("find", "find_element", element=ELEMENT, **OUTLOOK), _step("open", "invoke", element=ELEMENT)]
+        invoker = FakeInvoker([_ok_window("find_element", "123456"), _fail("invoke"), _ok_window("invoke", "123456")])
+        result = workflow.execute_workflow("wf", steps, invoker)
+        self.assertTrue(result["success"])
+        self.assertEqual(invoker.calls[1][1], invoker.calls[2][1])  # same hwnd, same element identity
+        self.assertEqual(invoker.calls[2][1]["hwnd"], "123456")
+
+    def test_no_element_or_selector_from_results_enters_later_requests(self) -> None:
+        steps = [_step("find", "find_element", element=ELEMENT, **OUTLOOK), _step("open", "invoke", element=ELEMENT)]
+        invoker = FakeInvoker([_ok_window("find_element", "123456"), _ok_window("invoke", "123456")])
+        workflow.execute_workflow("wf", steps, invoker)
+        second = invoker.calls[1][1]
+        self.assertEqual(second["element"], ELEMENT)
+        self.assertEqual(set(second), {"element", "hwnd", "application", "expectedProcessName"})
+        self.assertNotIn("sel-7", repr(second))
+
+    def test_list_windows_never_creates_context(self) -> None:
+        steps = [_step("list", "list_windows", application="outlook"), _step("find", "find_element", element=ELEMENT)]
+        listing = {"success": True, "status": "OK", "result": {"windowCount": 1, "windows": [{"hwnd": "123456"}]}}
+        invoker = FakeInvoker([listing, _ok_window("find_element", "1")])
+        workflow.execute_workflow("wf", steps, invoker)
+        self.assertNotIn("hwnd", invoker.calls[1][1])
+
+
 class WorkflowToolSurfaceTests(unittest.TestCase):
     def setUp(self) -> None:
         self.mcp = FastMCP(name="test-server")

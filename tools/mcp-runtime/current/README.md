@@ -116,9 +116,21 @@ Erlaubte Operationen sind explizit gelistet (fail-closed, Ablehnung vor dem erst
 mit `success:false` wird höchstens einmal wiederholt (`maxRetriesPerStep` 0–1, Default 1, pro Step
 überschreibbar via `maxRetries`); scheitert er erneut oder tritt ein Transportfehler auf, stoppt der
 Workflow, Folge-Steps laufen nicht, `failedStep` wird gesetzt. Antwort kompakt (pro Step Status,
-Versuche, Dauer, kurzer Fehlerausschnitt; `result` nur mit `returnResult:true`). Kein Window-/
-Element-Cache in dieser Phase: jeder Step löst Fenster und Element frisch auf. Tests:
+Versuche, Dauer, kurzer Fehlerausschnitt; `result` nur mit `returnResult:true`). Tests:
 `Scripts/test_ki_ui_workflow.py`.
+
+**Workflow-lokaler Window Context (2.20 Phase 2).** Innerhalb EINES `ui_execute_workflow`-Aufrufs
+merkt sich der Runner nur das `target.hwnd`, das Desktop Control bei einem erfolgreichen
+fensterbezogenen Step selbst eindeutig aufgelöst und geprüft hat (nicht aus `list_windows`), plus
+die vom Caller angegebenen Fensterkriterien dieses Steps. Ein späterer Step ohne eigenes `hwnd`
+und ohne abweichende Fensterkriterien erhält dieses `hwnd` (und fehlende `application`/
+`expectedProcessName`). Explizite Request-Werte haben immer Vorrang. Kein persistenter Cache, keine
+gecachten UIA-/WinApp-Elementobjekte, Selektoren oder Element-Handles: Desktop Control löst Fenster
+und Element bei jedem Step frisch auf und bleibt alleinige Policy- und Verifikationsinstanz.
+Liefert ein so ergänzter Step `WindowNotFound`, `WindowAmbiguous` oder `WindowContractFailed`,
+wird der Context verworfen und, falls der Step selbst `application` oder `titlePattern` trägt,
+genau einmal frisch ohne gecachtes `hwnd` versucht (zählt als der eine erlaubte Retry). Antwort
+zusätzlich: `contextHits`, `contextRefreshes`.
 
 ## Bekannte Grenzen (Phase 1, dokumentiert, nicht blockierend)
 
