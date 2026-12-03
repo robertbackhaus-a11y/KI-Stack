@@ -1,7 +1,7 @@
 #Requires -Version 7.0
 [CmdletBinding()]
 param(
-    [ValidateSet('Audit', 'Install', 'Upgrade', 'Repair', 'Validate', 'Status', 'Start', 'Stop', 'Rollback', 'Register', 'Unregister', 'RegistrationStatus', 'Uninstall')][string]$Action = 'Audit',
+    [ValidateSet('Audit', 'Install', 'Upgrade', 'Repair', 'Validate', 'Status', 'Health', 'Start', 'Stop', 'Rollback', 'Register', 'Unregister', 'RegistrationStatus', 'Uninstall')][string]$Action = 'Audit',
     [string]$TargetRoot = 'C:\KI-Stack',
     [string]$BackupPath,
     # Optional, transaction-bound backup root for Install/Upgrade/Repair (mirrors Desktop
@@ -22,6 +22,8 @@ $result = switch ($Action) {
     'Audit' { Test-KIMcpRuntime -PackageRoot $PSScriptRoot -TargetRoot $TargetRoot -SkipUvCheck:$SkipUvCheck }
     'Validate' { Test-KIMcpRuntime -PackageRoot $PSScriptRoot -TargetRoot $TargetRoot -SkipUvCheck:$SkipUvCheck }
     'Status' { Get-KIMcpRuntimeStatus -PackageRoot $PSScriptRoot -TargetRoot $TargetRoot }
+    # Health = Status + exactly one real MCP initialize/list_tools handshake (2.20 Phase 3).
+    'Health' { Get-KIMcpRuntimeStatus -PackageRoot $PSScriptRoot -TargetRoot $TargetRoot -IncludeHealth }
     'Install' { Install-KIMcpRuntime -PackageRoot $PSScriptRoot -TargetRoot $TargetRoot -Action 'Install' -BackupRoot $BackupRoot -DryRun:$DryRun -SkipUvCheck:$SkipUvCheck }
     'Upgrade' { Install-KIMcpRuntime -PackageRoot $PSScriptRoot -TargetRoot $TargetRoot -Action 'Upgrade' -BackupRoot $BackupRoot -DryRun:$DryRun -SkipUvCheck:$SkipUvCheck }
     'Repair' { Install-KIMcpRuntime -PackageRoot $PSScriptRoot -TargetRoot $TargetRoot -Action 'Repair' -BackupRoot $BackupRoot -DryRun:$DryRun -SkipUvCheck:$SkipUvCheck }

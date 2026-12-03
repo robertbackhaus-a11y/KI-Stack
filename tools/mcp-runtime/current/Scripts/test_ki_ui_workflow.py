@@ -221,6 +221,29 @@ class WindowContextTests(unittest.TestCase):
         self.assertNotIn("hwnd", invoker.calls[1][1])
 
 
+class WorkflowTelemetryTests(unittest.TestCase):
+    """2.20 Phase 3: desktopControlCalls / desktopControlDurationMs, measured around invoke()."""
+
+    def test_calls_counted_including_retries_and_duration_measured(self) -> None:
+        steps = _steps(("find", "find_element"), ("open", "invoke"), ("never", "focus"))
+        invoker = FakeInvoker([_ok("find_element"), _fail("invoke"), _fail("invoke")])
+        with mock.patch.object(workflow.time, "monotonic", side_effect=[float(i) for i in range(100)]):
+            result = workflow.execute_workflow("wf", steps, invoker)
+        self.assertEqual(result["desktopControlCalls"], 3)  # 1 + first attempt + retry; "never" not called
+        self.assertEqual(result["desktopControlCalls"], len(invoker.calls))
+        self.assertEqual(result["desktopControlDurationMs"], 3000)  # fake clock: each call spans 1s
+        self.assertEqual([s["desktopControlDurationMs"] for s in result["steps"]], [1000, 2000, 0])
+
+    def test_real_clock_telemetry_present_and_existing_fields_kept(self) -> None:
+        invoker = FakeInvoker([_ok("list_windows")])
+        result = workflow.execute_workflow("wf", _steps(("list", "list_windows")), invoker)
+        self.assertGreaterEqual(result["desktopControlDurationMs"], 0)
+        for key in ("success", "status", "workflowId", "stepsTotal", "stepsCompleted", "failedStep",
+                    "retries", "durationMs", "contextHits", "contextRefreshes", "steps"):
+            self.assertIn(key, result)
+        self.assertEqual(result["desktopControlCalls"], 1)
+
+
 class WorkflowToolSurfaceTests(unittest.TestCase):
     def setUp(self) -> None:
         self.mcp = FastMCP(name="test-server")

@@ -190,7 +190,7 @@ def execute_workflow(
 
     workflow_started = time.monotonic()
     step_results: list[dict[str, Any]] = [
-        {"id": step.id, "operation": step.operation, "state": "pending", "success": False, "attempts": 0, "durationMs": 0}
+        {"id": step.id, "operation": step.operation, "state": "pending", "success": False, "attempts": 0, "durationMs": 0, "desktopControlDurationMs": 0}
         for step in steps
     ]
     failed_step: str | None = None
@@ -198,6 +198,10 @@ def execute_workflow(
     context: dict[str, str] | None = None  # workflow-local window context, never outlives this call
     context_hits = 0
     context_refreshes = 0
+    # 2.20 Phase 3 per-workflow telemetry: real dispatcher calls (incl. retries and transport
+    # failures) and wall-clock time measured around each invoke(), i.e. run_desktop_control_operation.
+    desktop_control_calls = 0
+    desktop_control_seconds = 0.0
 
     for step, entry in zip(steps, step_results):
         entry["state"] = "running"
@@ -211,13 +215,18 @@ def execute_workflow(
         result: dict[str, Any] | None = None
         transport_error: str | None = None
 
+        step_dc_seconds = 0.0
         for attempt in range(1, allowed_attempts + 1):
             entry["attempts"] = attempt
+            desktop_control_calls += 1
+            call_started = time.monotonic()
             try:
                 result = invoke(step.operation, request)
             except ToolError as exc:
                 transport_error = _short(exc)
                 break
+            finally:
+                step_dc_seconds += time.monotonic() - call_started
             if isinstance(result, dict) and result.get("success") is True:
                 break
             if from_context and isinstance(result, dict) and result.get("status") in WINDOW_INVALIDATING_STATUSES:
@@ -232,6 +241,8 @@ def execute_workflow(
                 fresh_retry = True
 
         entry["durationMs"] = _elapsed_ms(step_started)
+        entry["desktopControlDurationMs"] = int(round(step_dc_seconds * 1000))
+        desktop_control_seconds += step_dc_seconds
         retries += entry["attempts"] - 1
 
         if transport_error is None and isinstance(result, dict) and result.get("success") is True:
@@ -271,6 +282,8 @@ def execute_workflow(
         "retries": retries,
         "contextHits": context_hits,
         "contextRefreshes": context_refreshes,
+        "desktopControlCalls": desktop_control_calls,
+        "desktopControlDurationMs": int(round(desktop_control_seconds * 1000)),
         "durationMs": _elapsed_ms(workflow_started),
         "steps": step_results,
     }
