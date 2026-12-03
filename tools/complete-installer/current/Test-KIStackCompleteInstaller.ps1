@@ -15,13 +15,13 @@ foreach($marker in @('KI-Stack-Installer-output.txt','Start-KIStackCompleteInsta
     if(-not$executeStarter.Contains($marker)){$fail.Add("Execute starter contract: $marker")}
 }
 
-if ($manifest.version -ne '2.19.0' -or $manifest.baseVersion -ne '2.18.2') { $fail.Add('Version contract') }
+if ($manifest.version -ne '2.20.0' -or $manifest.baseVersion -ne '2.19.0') { $fail.Add('Version contract') }
 if ($payloads.modelPolicy.chatModels.Count -ne 1 -or $payloads.modelPolicy.chatModels[0] -ne 'qwen3.6-27b-uncensored-heretic-v2-native-mtp-preserved') { $fail.Add('Heretic chat-only contract') }
 if ($payloads.modelPolicy.nomicRole -ne 'embedding-only' -or $payloads.modelPolicy.embeddingModels.Count -ne 1) { $fail.Add('Nomic embedding-only contract') }
 if ([string]$payloads.modelContractAuthority.packagedArchive -ne 'Payload/ModelsWorkflows/KI-Stack-Visual-Models-Workflows-v2.0.3.zip') { $fail.Add('Authoritative model contract') }
 if ($payloads.PSObject.Properties.Name -contains 'external' -or $payloads.PSObject.Properties.Name -contains 'lmStudioModel') { $fail.Add('Duplicate model contract') }
 if (@($components.components | Where-Object id -eq 'openwebui-visual-pack').version -ne '2.0.5') { $fail.Add('Visual Pack component') }
-if (@($components.components | Where-Object id -eq 'openwebui-agent-pack').version -ne '1.9.0') { $fail.Add('Agent Pack component') }
+if (@($components.components | Where-Object id -eq 'openwebui-agent-pack').version -ne '1.10.0') { $fail.Add('Agent Pack component') }
 if ([int]@($components.components | Where-Object id -eq 'openwebui-visual-pack').order -ge [int]@($components.components | Where-Object id -eq 'openwebui-agent-pack').order) { $fail.Add('Visual Pack must deploy before Agent Pack') }
 if (@($components.components | Where-Object id -eq 'models-workflows').version -ne '2.0.3') { $fail.Add('Visual Models component') }
 $codexComponent=@($components.components|Where-Object id -eq 'codex-local')
@@ -93,7 +93,15 @@ if (@($agentZip).Count -eq 1) {
         $entry = $archive.Entries | Where-Object FullName -eq 'OpenWebUIAgentPack.psm1' | Select-Object -First 1
         $reader = [IO.StreamReader]::new($entry.Open())
         try { $text = $reader.ReadToEnd() } finally { $reader.Dispose() }
-        if (-not $text.Contains("[string]`$_.id -eq 'qwen3.6-27b-uncensored-heretic-v2-native-mtp-preserved'")) { $fail.Add('Heretic-only agent binding') }
+        # Modellagnostische Agent-Auswahl: keine Modell-ID im Modul; der Installer-Default kommt
+        # aus der Agent-Pack-Config und muss dem provisionierten Chatmodell entsprechen.
+        if ($text -match '(?i)qwen|heretic') { $fail.Add('Agent model selection must be model-agnostic') }
+        $configEntry = $archive.Entries | Where-Object FullName -eq 'Config/agent-pack.config.json' | Select-Object -First 1
+        if ($null -eq $configEntry) { $fail.Add('Agent default base model config') } else {
+            $configReader = [IO.StreamReader]::new($configEntry.Open())
+            try { $agentConfig = $configReader.ReadToEnd() | ConvertFrom-Json } finally { $configReader.Dispose() }
+            if ([string]$agentConfig.defaultBaseModelId -ne [string]$payloads.modelPolicy.chatModels[0]) { $fail.Add('Agent default base model must match provisioned chat model') }
+        }
         foreach($visualContract in @('ki_stack_generate_image','ki_stack_generate_video','2.0.5')){
             if(-not$text.Contains($visualContract)){$fail.Add("Agent visual-tool contract: $visualContract")}
         }
@@ -355,7 +363,7 @@ if ($syntaxErrors.Count) { $fail.Add('PowerShell syntax') }
 
 [pscustomobject]@{
     passed = ($fail.Count -eq 0)
-    version = '2.19.0'
+    version = '2.20.0'
     checks = 28
     failures = $fail
 } | ConvertTo-Json -Depth 10

@@ -1,18 +1,18 @@
-# KI-Stack Complete Installer 2.19.0
+# KI-Stack Complete Installer 2.20.0
 
-`KI-Stack-Complete-Installer-v2.19.0.zip` ist das aktuell veröffentlichte Complete-Installer-Paket.
+`KI-Stack-Complete-Installer-v2.20.0.zip` ist das aktuell veröffentlichte Complete-Installer-Paket.
 
-Das aktuelle Paket stellt den vollständig verwalteten KI-Stack-Stand bis Release 2.19.0 bereit. Die aktuelle Architektur umfasst:
+Das aktuelle Paket stellt den vollständig verwalteten KI-Stack-Stand bis Release 2.20.0 bereit. Die aktuelle Architektur umfasst:
 
 - Open WebUI `0.11.4` als Referenzversion und `0.11.3` als Mindestversion; unterstützte neuere Installationen bleiben erhalten und werden nie automatisch zurückgestuft.
 - ComfyUI `v0.34.0` als Referenz-/Mindestversion; unterstützte neuere Installationen bleiben erhalten.
-- Desktop Control 0.1.1 mit zentralem WinApp 0.6.1 als kontrollierte Windows-UIA-Schicht; semantische Operationen mit Policy-, Target-, Secret-, Audit- und unabhängiger Postcondition-Prüfung. MCP-Anbindung bleibt in 2.18 bewusst noch ausstehend.
+- Desktop Control 0.1.1 mit zentralem WinApp 0.6.1 als kontrollierte Windows-UIA-Schicht; semantische Operationen mit Policy-, Target-, Secret-, Audit- und unabhängiger Postcondition-Prüfung. Seit 2.19 über die zehn `ui_*`-Tools des MCP Runtime und seit 2.20 über den deterministischen Runner `ui_execute_workflow` erreichbar; Desktop Control selbst ist in 2.20 unverändert.
 - Codex Local `0.2.1` mit isoliertem `CODEX_HOME`.
 - RAG `0.4.0` mit globalen und projektbezogenen Knowledge-Collections.
-- OpenWebUI Agent Pack `1.9.0`.
+- OpenWebUI Agent Pack `1.10.0` mit providerunabhängiger Basismodellwahl (`-BaseModelId`, dann Config `baseModelId`, dann das einzige angebotene Modell, dann `defaultBaseModelId`).
 - OpenWebUI Visual Pack `2.0.5`.
 - Ballistics Pack `1.0.0`.
-- MCP Runtime `0.1.0` als primärer Terminal-/Host-Control-Backendpfad für MCP-fähige Profile auf `127.0.0.1:8021`.
+- MCP Runtime `0.3.0` als primärer Terminal-/Host-Control-Backendpfad für MCP-fähige Profile auf `127.0.0.1:8021`, einschließlich `ui_execute_workflow` und der in 2.20 getrennten Lifecycle-Aktionen Status/Health/Start/Stop.
 - Local Control auf dem vorhandenen MCP Runtime, ohne zweite Windows-Control-Runtime, zusätzlichen Port oder zusätzliches Credential.
 - Open Terminal `0.1.1` bleibt vollständig verwaltet und in den Lifecycle integriert als unterstützter Fallback-/Rollback-Backendpfad; der MCP Runtime ist der primäre Terminal-/Host-Control-Pfad für produktive MCP-fähige Profile.
 - natives OpenWebUI-Memory für die durch die Agent-Pack-Policy definierten verwalteten Profile.
@@ -27,12 +27,12 @@ Memory-Policy des aktuellen Pakets:
 
 Der 2.17-Datenbankschutz umfasst Online-Backup von `webui.db` über SQLite `VACUUM INTO`, Integritätsprüfung, kontrolliertes Restore-Werkzeug, Sicherheitsbackup vor dem Restore, WAL-/SHM-Behandlung sowie Health-Verifikation nach dem Restore.
 
-Validierungsaussagen bleiben nach Umfang getrennt. Die letzte vollständige physische Windows-Greenfield-Installation auf einem leeren Zielsystem wurde mit 2.4.0 durchgeführt. Die späteren Releases bis 2.19.0 ergänzen Repository-Regression, deterministische Paket-, Komponenten-, Upgrade-/Reconcile- und Real-Target-Acceptance-Nachweise, ohne einen neueren vollständigen Greenfield-Lauf zu behaupten.
+Validierungsaussagen bleiben nach Umfang getrennt. Die letzte vollständige physische Windows-Greenfield-Installation auf einem leeren Zielsystem wurde mit 2.4.0 durchgeführt. Die späteren Releases bis 2.20.0 ergänzen Repository-Regression, deterministische Paket-, Komponenten-, Upgrade-/Reconcile- und Real-Target-Acceptance-Nachweise, ohne einen neueren vollständigen Greenfield-Lauf zu behaupten.
 - Heretic ist das einzige Chat-LLM.
 - Nomic dient ausschließlich Embeddings.
 - Z-Image verwendet nur `Qwen3-4b-Z-Image-Engineer-V4-Q8_0.gguf`.
 - Aktive visuelle Workflows sind Z-Image Turbo und WAN2.2 T2V 14B mit beiden LightX2V-4-Step-LoRAs.
-- Visual Pack ist 2.0.5, Agent Pack 1.9.0 und Models / Workflows 2.0.3.
+- Visual Pack ist 2.0.5, Agent Pack 1.10.0 und Models / Workflows 2.0.3.
 - Fehlende Modelle einschließlich des ausschließlich für Embeddings verwendeten `nomic-embed-text-v1.5.Q4_K_M.gguf` werden automatisch geladen. Gültige Ziele und optionale Caches/Preloads werden nur nach Größen- und SHA-256-Prüfung wiederverwendet. Eine Teildatei, die bereits ihre erwartete Endgröße erreicht hat, wird direkt gegen diesen Größen-/SHA256-Vertrag verifiziert und nie erneut über das Netzwerk angefragt (ein echter, im Greenfield-Lauf gefundener Fehler, bei dem dieser Fall einen HTTP-416 der Quelle auslöste, wurde behoben und gegen ein echtes Ziel erneut verifiziert).
 - OpenWebUI-API-abhängige Installer-Aktionen verwenden das zentrale persistente KI-Stack-OpenWebUI-Credential. Fehlt ein gültiges Credential, werden abhängige Arbeiten kontrolliert als Pending/Blocked gemeldet, statt einen separat gepflegten temporären Administrator-API-Key zu verwenden.
 - `WaitingForUserAction` bedeutet jetzt ausschließlich, dass OpenWebUI und ComfyUI beide erreichbar sind, aber Erstanmeldung/API-Key noch fehlen. Bleibt OpenWebUI oder ComfyUI über sein begrenztes Readiness-Zeitfenster hinaus nicht erreichbar, schlägt der Installer stattdessen mit einem echten Fehler fehl, statt unbegrenzt auf eine Benutzeraktion zu warten, die nicht erfolgen kann.

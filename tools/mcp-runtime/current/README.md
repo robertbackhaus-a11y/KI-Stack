@@ -46,10 +46,22 @@ konsistente Verifikationspunkt.
 | `Audit` / `Validate` | Compliance-Check (Dateien + Credential), Prozess muss nicht laufen |
 | `Install` / `Upgrade` / `Repair` | Reconcile-zu-Zielversion, idempotent (`SkippedAlreadyCompliant` bei bereits passendem Stand) |
 | `Start` / `Stop` | Idempotent — ein bereits laufender Prozess wird nie dupliziert, ein bereits gestoppter erzeugt keinen Fehler |
-| `Status` | Read-only: `Running` / `Failed` / `Stopped`, inkl. Health-Check |
+| `Status` | Read-only, billig und lokal: PID → Prozess → Identität → Listener; `Running` / `Failed` (kein Listener) / `Stopped`, **ohne** MCP-Handshake (`healthy: null`) |
+| `Health` | Wie `Status` plus genau ein echter MCP-Handshake (`initialize` + `list_tools` + Tool-Oberfläche); Exit 1, wenn nicht gesund |
 | `Register` / `Unregister` / `RegistrationStatus` | Open-WebUI-`tool_server.connections`-Eintrag verwalten (Read-Modify-Write, nur der eigene Eintrag) |
 | `Rollback` | Wiederherstellung aus einem `rollback.json`-Backup |
 | `Uninstall` | Stop + Unregister + Entfernen des eigenen Modul-/State-Baums |
+
+**Lifecycle seit 2.20 Phase 3:** `Start` startet den Prozess, wartet billig (Prozess lebt,
+Listener auf `host:port` laut Config, Timeout `health.timeoutSeconds`) und führt danach genau
+EINEN echten Health-Check aus (`Test-KIMcpRuntimeHealthy`: erreichbar, erwartete `ui_*`-/Open-
+Terminal-Tools vorhanden, keine verbotenen Tools); schlägt er fehl, schlägt `Start` fehl. Kein
+wiederholtes `initialize`/`list_tools`-Polling. `Stop` braucht keinen Health-Check: PID →
+Identitätsprüfung → genau dieser Prozess wird beendet → Warten bis weg → PID-Datei entfernen.
+Bei Identitätsabweichung wird nichts beendet (`IdentityMismatch`, kein Erfolg gemeldet).
+Telemetrie nur pro Aufruf, nichts wird persistiert: `Start` liefert `listenerReadyMs`,
+`healthCheckMs`, `startupDurationMs`; der Health-Check `durationMs`; `Stop` `durationMs`.
+Regressionstest ohne echten Prozess/Port: `Test-KIStackMcpRuntimeLifecycle.ps1`.
 
 Namenskonvention 1:1 von `tools/open-terminal/current/` übernommen (dem einzigen anderen
 Langläufer-Dienst-Modul im Repo) — kein repo-weit einheitliches Interface existiert, jedes Modul
@@ -104,6 +116,38 @@ Invoke-KIStackDesktopControl.ps1` gesucht (kein PATH-Fallback) — `TargetRoot` 
 Fehlt der Dispatcher, schlägt jeder `ui_*`-Aufruf einzeln mit einem strukturierten MCP-Fehler
 fehl; ein bereits vom Dispatcher selbst gemeldetes `success:false` (z. B.
 `SecretContextBlocked`, `PostconditionNotProven`, `ResolverError`) wird unverändert durchgereicht.
+
+## `ui_execute_workflow` (2.20 Phase 1)
+
+`Scripts/ki_ui_workflow.py` registriert auf DERSELBEN `FastMCP`-Instanz ein elftes Tool,
+`ui_execute_workflow`: deterministische, lokale Sequenzausführung mehrerer der zehn oben genannten
+Operationen in einem MCP-Toolcall (`{workflowId, steps:[{id, operation, request}], maxRetriesPerStep}`).
+Kein neuer Agent, kein zweiter MCP-Server/Port/Credential/Prozess. Jeder Step läuft über denselben
+Transport (`run_desktop_control_operation`) und damit über die unveränderte Desktop-Control-Policy.
+Erlaubte Operationen sind explizit gelistet (fail-closed, Ablehnung vor dem ersten Step). Ein Step
+mit `success:false` wird höchstens einmal wiederholt (`maxRetriesPerStep` 0–1, Default 1, pro Step
+überschreibbar via `maxRetries`); scheitert er erneut oder tritt ein Transportfehler auf, stoppt der
+Workflow, Folge-Steps laufen nicht, `failedStep` wird gesetzt. Antwort kompakt (pro Step Status,
+Versuche, Dauer, kurzer Fehlerausschnitt; `result` nur mit `returnResult:true`). Tests:
+`Scripts/test_ki_ui_workflow.py`.
+
+**Workflow-lokaler Window Context (2.20 Phase 2).** Innerhalb EINES `ui_execute_workflow`-Aufrufs
+merkt sich der Runner nur das `target.hwnd`, das Desktop Control bei einem erfolgreichen
+fensterbezogenen Step selbst eindeutig aufgelöst und geprüft hat (nicht aus `list_windows`), plus
+die vom Caller angegebenen Fensterkriterien dieses Steps. Ein späterer Step ohne eigenes `hwnd`
+und ohne abweichende Fensterkriterien erhält dieses `hwnd` (und fehlende `application`/
+`expectedProcessName`). Explizite Request-Werte haben immer Vorrang. Kein persistenter Cache, keine
+gecachten UIA-/WinApp-Elementobjekte, Selektoren oder Element-Handles: Desktop Control löst Fenster
+und Element bei jedem Step frisch auf und bleibt alleinige Policy- und Verifikationsinstanz.
+Liefert ein so ergänzter Step `WindowNotFound`, `WindowAmbiguous` oder `WindowContractFailed`,
+wird der Context verworfen und, falls der Step selbst `application` oder `titlePattern` trägt,
+genau einmal frisch ohne gecachtes `hwnd` versucht (zählt als der eine erlaubte Retry). Antwort
+zusätzlich: `contextHits`, `contextRefreshes`.
+
+**Workflow-Telemetrie (2.20 Phase 3).** Pro Workflow-Ergebnis zusätzlich `desktopControlCalls`
+(tatsächliche Dispatcher-Aufrufe inkl. Retries) und `desktopControlDurationMs` (echte, um jeden
+`run_desktop_control_operation`-Aufruf gemessene Zeit); pro Step `desktopControlDurationMs`.
+Keine globale Registry, nichts wird gespeichert.
 
 ## Bekannte Grenzen (Phase 1, dokumentiert, nicht blockierend)
 

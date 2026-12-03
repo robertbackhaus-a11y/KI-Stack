@@ -4,6 +4,9 @@ param(
     [string]$TargetRoot = 'C:\KI-Stack',
     [string]$OpenWebUIEndpoint = 'http://127.0.0.1:8080',
     [string]$OpenWebUIPythonExe = 'C:\KI-Stack\python\venvs\openwebui\Scripts\python.exe',
+    # Basismodell des Wegwerf-Testprofils (Punkt 12). Modellagnostisch: jedes von OpenWebUI
+    # angebotene Chatmodell mit nativem Tool Calling; Default ist nur der Installer-Default.
+    [string]$BaseModelId = 'qwen3.6-27b-uncensored-heretic-v2-native-mtp-preserved',
     # Ad-hoc "collect failure strings" self-test, the same pattern
     # tools/comfyui/current/Test-KIStackComfyUI.ps1 and tools/rag/current/Test-KIStackRAG.ps1
     # already use -- no repo-wide generic per-module validation-gate framework exists yet
@@ -54,7 +57,7 @@ try {
 
     # 4a-4c. Desktop-Control ui_* Tool-Oberflaeche (2.19 Phase 1) -- aus demselben list_tools-Roundtrip
     Add-KIMcpRuntimeCheck 'Open-Terminal-Basistools weiterhin vorhanden' ([bool]$health.openTerminalToolsPresent) ("missing=" + ($health.missingOpenTerminalTools -join ','))
-    Add-KIMcpRuntimeCheck 'Alle 10 ui_* Tools vorhanden' ([bool]$health.uiToolsPresent) ("missing=" + ($health.missingUiTools -join ','))
+    Add-KIMcpRuntimeCheck 'Alle ui_* Tools vorhanden (10 + ui_execute_workflow)' ([bool]$health.uiToolsPresent) ("missing=" + ($health.missingUiTools -join ','))
     Add-KIMcpRuntimeCheck 'Keine verbotenen UI-Tools exponiert' ([bool]$health.forbiddenUiToolsAbsent) ("present=" + ($health.presentForbiddenUiTools -join ','))
 
     # 5-11: run_command / Exitcode / write_file / read_file / Prozess starten / get_process_status / kill_process
@@ -125,7 +128,7 @@ asyncio.run(main())
     $profilePayload = @{
         id = $profileId
         name = 'MCP Runtime Validation Gate Test'
-        base_model_id = 'qwen3.6-27b-uncensored-heretic-v2-native-mtp-preserved'
+        base_model_id = $BaseModelId
         params = @{ system = 'Test-Profil fuer das MCP-Runtime Validation Gate.'; function_calling = 'native' }
         meta = @{
             description = 'Wegwerf-Testprofil, ausschliesslich fuer das mcp-runtime Validation Gate.'

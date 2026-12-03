@@ -57,6 +57,29 @@ itself) and the entire never-exposed surface (`send_input`, `send_keys`, `global
 `mouse_click_coordinate`, `drag`, `touch`, `pen`, `raw_winapp`, ...) have **no** corresponding
 tool at all -- not merely policy-blocked, structurally absent from `ki_desktop_control_tools.py`.
 
+### 2.20 Phase 1: `ui_execute_workflow`
+
+One additional tool on the same instance (`tools/mcp-runtime/current/Scripts/ki_ui_workflow.py`,
+tests in `test_ki_ui_workflow.py`): a deterministic local runner that executes a short list of the
+ten operations above sequentially within one MCP tool call (`Step -> check success -> retry if
+allowed -> next`). It is not an agent and adds no MCP server, port, credential or process. Every
+step calls the same `run_desktop_control_operation` transport, so this component's policy, secret
+guard, target contract, audit and postcondition verification stay authoritative and unchanged; no
+orchestration logic lives in `DesktopControl.psm1`. The allowed operation list is explicit and
+fail-closed (a workflow with any other operation is rejected before any step runs). A
+`success:false` step is retried at most once (two attempts); if it still fails, or the transport
+raises, the workflow stops and later steps are not executed.
+
+2.20 Phase 2 adds a **workflow-local window context** (not a cache, nothing persisted): within
+one call the runner keeps only the `target.hwnd` this component returned for a successful
+window-bound step, and adds it to later steps that give no `hwnd` and no different window
+criteria. Explicit request values always win. No UIA/WinApp element objects, selectors or element
+handles are kept; every step is still resolved, contract-checked and verified here, so this
+component remains the sole policy/verification authority. If an enriched step fails with
+`WindowNotFound`, `WindowAmbiguous` or `WindowContractFailed`, the context is dropped and the
+step's single allowed retry is used for one fresh attempt without the cached `hwnd` (only if the
+step itself carries `application` or `titlePattern`).
+
 ## Contract the integration honours
 
 - **No new MCP server, port, or credential.** The runtime stays `server:mcp:ki-stack-mcp-runtime`

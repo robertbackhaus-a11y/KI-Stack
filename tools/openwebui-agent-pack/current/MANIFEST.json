@@ -1,7 +1,7 @@
 {
   "schemaVersion": "1.0",
   "packageId": "KI-STACK-OPENWEBUI-AGENT-PACK",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "status": "StaticPendingValidation_TargetPending",
   "targetApplication": {
     "name": "OpenWebUI",
@@ -30,7 +30,7 @@
     "chatModelAllowList": {
       "route": "/openai/config/update",
       "connection": "LM Studio at 127.0.0.1:1234/v1",
-      "modelIds": ["qwen3.6-27b-uncensored-heretic-v2-native-mtp-preserved"],
+      "modelIds": "resolved baseModelId (operator choice; installer default: Config defaultBaseModelId)",
       "embeddingModelsSelectable": false
     },
     "create": "/api/v1/models/create",

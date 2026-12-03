@@ -227,11 +227,39 @@ function Set-AgentPackChatModelAllowList {
     return [pscustomobject]@{ connectionIndex=$index; modelIds=$actual }
 }
 
+function Test-AgentPackUsableBaseModel {
+    # Modellagnostisch: verwendbar ist jedes angebotene Chat-Basismodell. Ausgeschlossen werden
+    # nur Arena, Embedding-Modelle und Workspace-Profile (eigene base_model_id) -- keine
+    # Modellfamilien-Sonderpfade.
+    param([AllowNull()][object]$Model)
+    $id = [string](Get-AgentPackPropertyValue -Object $Model -Name 'id')
+    if ([string]::IsNullOrWhiteSpace($id) -or $id -eq 'arena-model' -or $id -match '(?i)embed|nomic') { return $false }
+    if ([string](Get-AgentPackPropertyValue -Object $Model -Name 'owned_by') -eq 'arena') { return $false }
+    $info = Get-AgentPackPropertyValue -Object $Model -Name 'info'
+    if (-not [string]::IsNullOrWhiteSpace([string](Get-AgentPackPropertyValue -Object $info -Name 'base_model_id'))) { return $false }
+    return $true
+}
+
+function Get-AgentPackModelSelectionConfig {
+    # Betreiberwahl aus Config/agent-pack.config.json: baseModelId (null = nicht gesetzt) und
+    # defaultBaseModelId (Installer-Default, nur bei mehrdeutigem Angebot). Fehlende Datei oder
+    # Felder bedeuten "nicht gesetzt".
+    param([AllowEmptyString()][string]$PackageRoot)
+    $selection = [pscustomobject]@{ baseModelId=''; defaultBaseModelId='' }
+    if ([string]::IsNullOrWhiteSpace($PackageRoot)) { return $selection }
+    $path = Join-Path $PackageRoot 'Config/agent-pack.config.json'
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $selection }
+    $config = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json -Depth 30
+    $selection.baseModelId = [string](Get-AgentPackPropertyValue -Object $config -Name 'baseModelId')
+    $selection.defaultBaseModelId = [string](Get-AgentPackPropertyValue -Object $config -Name 'defaultBaseModelId')
+    return $selection
+}
+
 function Resolve-AgentPackBaseModel {
-    param([object[]]$OfferedModels,[AllowEmptyString()][string]$BaseModelId)
-    $usable = @($OfferedModels | Where-Object {
-        [string]$_.id -eq 'qwen3.6-27b-uncensored-heretic-v2-native-mtp-preserved'
-    })
+    # Auswahlreihenfolge: explizite BaseModelId (Parameter oder Config baseModelId) ->
+    # einziges verwendbares Angebot -> DefaultBaseModelId (Installer-Default), falls angeboten.
+    param([object[]]$OfferedModels,[AllowEmptyString()][string]$BaseModelId,[AllowEmptyString()][string]$DefaultBaseModelId = '')
+    $usable = @($OfferedModels | Where-Object { Test-AgentPackUsableBaseModel -Model $_ })
     $availableIds = @($usable | ForEach-Object { [string]$_.id })
     if (-not [string]::IsNullOrWhiteSpace($BaseModelId)) {
         $selected = @($usable | Where-Object { [string]$_.id -eq $BaseModelId })
@@ -240,10 +268,12 @@ function Resolve-AgentPackBaseModel {
         }
         return $selected[0]
     }
-    if ($usable.Count -ne 1) {
-        throw "BaseModelId ist erforderlich, weil $($usable.Count) verwendbare Basismodelle angeboten werden. Verfügbar: $($availableIds -join ', ')"
+    if ($usable.Count -eq 1) { return $usable[0] }
+    if (-not [string]::IsNullOrWhiteSpace($DefaultBaseModelId)) {
+        $default = @($usable | Where-Object { [string]$_.id -eq $DefaultBaseModelId })
+        if ($default.Count -eq 1) { return $default[0] }
     }
-    return $usable[0]
+    throw "BaseModelId ist erforderlich, weil $($usable.Count) verwendbare Basismodelle angeboten werden. Verfügbar: $($availableIds -join ', ')"
 }
 
 function Get-AgentPackRegisteredExtensionToolIds {
@@ -323,7 +353,7 @@ function New-AgentPackModelForm {
         skillIds = @()
         functionIds = @()
         managedBy = 'KI-STACK-OPENWEBUI-AGENT-PACK'
-        agentPackVersion = '1.9.0'
+        agentPackVersion = '1.10.0'
     }
     $builtinToolsProperty = $Definition.PSObject.Properties['builtinTools']
     if ($null -ne $builtinToolsProperty -and $null -ne $builtinToolsProperty.Value) {
@@ -524,8 +554,10 @@ function Backup-OpenWebUIAgentPack {
 function Install-OpenWebUIAgentPack {
     [CmdletBinding()]
     param([string]$PackageRoot,[string]$Endpoint,[Security.SecureString]$ApiToken,[string]$BaseModelId,[string]$BackupDirectory)
+    $packConfig = Get-AgentPackModelSelectionConfig -PackageRoot $PackageRoot
+    if ([string]::IsNullOrWhiteSpace($BaseModelId)) { $BaseModelId = $packConfig.baseModelId }
     $offered = Get-AgentPackOfferedModels -Endpoint $Endpoint -ApiToken $ApiToken
-    $baseModel = Resolve-AgentPackBaseModel -OfferedModels $offered -BaseModelId $BaseModelId
+    $baseModel = Resolve-AgentPackBaseModel -OfferedModels $offered -BaseModelId $BaseModelId -DefaultBaseModelId $packConfig.defaultBaseModelId
     $extensionToolIds = @(Get-AgentPackRegisteredExtensionToolIds -Endpoint $Endpoint -ApiToken $ApiToken)
     $backupPath = Backup-OpenWebUIAgentPack -PackageRoot $PackageRoot -Endpoint $Endpoint -ApiToken $ApiToken -BackupDirectory $BackupDirectory
     Invoke-AgentPackTransactionalOperation -BackupPath $backupPath -Rollback {
@@ -701,4 +733,4 @@ function Restore-OpenWebUIAgentPack {
     }
 }
 
-Export-ModuleMember -Function Invoke-AgentPackApi,Get-AgentPackApiFailure,Invoke-AgentPackTransactionalOperation,Backup-OpenWebUIAgentPack,Install-OpenWebUIAgentPack,Test-OpenWebUIAgentPack,Restore-OpenWebUIAgentPack,Get-AgentPackOfferedModels,Resolve-AgentPackBaseModel,Get-AgentPackOpenAIConfig,Get-AgentPackLmStudioConnectionIndex,Set-AgentPackChatModelAllowList,Get-AgentPackDefinitions,Get-AgentPackRAGKnowledgeReference,New-AgentPackModelForm,Get-AgentPackRegisteredExtensionToolIds,Get-AgentPackManagedModel,Merge-AgentPackObjectValueByKey,Resolve-AgentPackReconcileForm
+Export-ModuleMember -Function Invoke-AgentPackApi,Get-AgentPackApiFailure,Invoke-AgentPackTransactionalOperation,Backup-OpenWebUIAgentPack,Install-OpenWebUIAgentPack,Test-OpenWebUIAgentPack,Restore-OpenWebUIAgentPack,Get-AgentPackOfferedModels,Resolve-AgentPackBaseModel,Test-AgentPackUsableBaseModel,Get-AgentPackModelSelectionConfig,Get-AgentPackOpenAIConfig,Get-AgentPackLmStudioConnectionIndex,Set-AgentPackChatModelAllowList,Get-AgentPackDefinitions,Get-AgentPackRAGKnowledgeReference,New-AgentPackModelForm,Get-AgentPackRegisteredExtensionToolIds,Get-AgentPackManagedModel,Merge-AgentPackObjectValueByKey,Resolve-AgentPackReconcileForm

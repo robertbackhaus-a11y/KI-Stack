@@ -1,4 +1,4 @@
-# KI-Stack 2.19.0 operations and user guide
+# KI-Stack 2.20.0 operations and user guide
 
 ## Normal operation
 
@@ -12,7 +12,7 @@ Use PowerShell 7. Keep package files together and do not run individual componen
 
 ## Models and workflows
 
-Heretic is the only chat LLM; Nomic is embedding-only. Z-Image uses the official `Qwen3-4b-Z-Image-Engineer-V4-Q8_0.gguf`. The only active visual workflows are Z-Image Turbo and WAN2.2 T2V 14B with both LightX2V four-step LoRAs. FLUX, Krea, Pony, WAN-5B/I2V, and legacy Image Pack workflows are not active.
+Heretic is the installer-provisioned default chat LLM (the operator may choose another model, see the Technical Documentation, "Model selection"); Nomic is embedding-only. Z-Image uses the official `Qwen3-4b-Z-Image-Engineer-V4-Q8_0.gguf`. The only active visual workflows are Z-Image Turbo and WAN2.2 T2V 14B with both LightX2V four-step LoRAs. FLUX, Krea, Pony, WAN-5B/I2V, and legacy Image Pack workflows are not active.
 
 Missing required models are downloaded automatically from revision-pinned sources. Valid targets and optional cache/preload files are reused only after size and SHA-256 verification. Interrupted transfers resume when supported. A wrong size or hash fails safely; no invalid file is activated.
 
@@ -41,7 +41,7 @@ Codex Local wraps the `@openai/codex` CLI with its own managed Node.js runtime u
 
 - **First install.** LM Studio is installed via `winget install --id ElementLabs.LMStudio --exact --silent --accept-package-agreements --accept-source-agreements --disable-interactivity` -- fully non-interactive, no GUI dialog to accept by hand. This only installs the application; it does not yet start its API server or select a model.
 - **First boot / headless API mode.** The managed starter (`Start-KIStack-LMStudio.cmd`) is what actually brings the API server up, on the very first run as much as on any later one: if the `lms` CLI is not yet resolvable (a true first boot -- `lms` is only written to `%USERPROFILE%\.lmstudio\bin` after LM Studio's own GUI completes its first-run setup), the starter launches the GUI once, waits up to ~90s for `lms` to appear, then runs `lms server start --port 1234 --bind 127.0.0.1` and confirms `GET http://127.0.0.1:1234/v1/models` answers before exiting 0. No manual GUI configuration step is required anywhere in this path.
-- **Model contract.** The one supported chat model is `qwen3.6-27b-uncensored-heretic-v2-native-mtp-preserved` (`Contracts/PAYLOADS.json`'s `modelPolicy.chatModels`), backed by `Qwen3.6-27B-uncensored-heretic-v2-Native-MTP-Preserved-Q5_K_M.gguf` from a revision-pinned Hugging Face source, verified by exact size and SHA-256 before activation (`Contracts/PAYLOADS.json`'s `policy.automaticDownload`/`verifyBeforeActivation`) and placed into LM Studio's own standard model tree (`%USERPROFILE%\.lmstudio\models\<publisher>\<repo>\...`) -- never a separate KI-Stack-specific model directory.
+- **Model contract.** The installer-provisioned default chat model (not a requirement; the stack is model-agnostic and the operator chooses provider and model) is `qwen3.6-27b-uncensored-heretic-v2-native-mtp-preserved` (`Contracts/PAYLOADS.json`'s `modelPolicy.chatModels`), backed by `Qwen3.6-27B-uncensored-heretic-v2-Native-MTP-Preserved-Q5_K_M.gguf` from a revision-pinned Hugging Face source, verified by exact size and SHA-256 before activation (`Contracts/PAYLOADS.json`'s `policy.automaticDownload`/`verifyBeforeActivation`) and placed into LM Studio's own standard model tree (`%USERPROFILE%\.lmstudio\models\<publisher>\<repo>\...`) -- never a separate KI-Stack-specific model directory.
 - **Model loading is real but implicit.** Nothing in this codebase explicitly runs `lms load` for the chat model the way RAG's own module does for its embedding model (`Assert-RAGEmbeddingModelReady` in `KIStackRAG.psm1`) -- the chat model is expected to become ready through LM Studio's own just-in-time loading, triggered by the first real inference request. This worked reliably in a real, non-Greenfield test against the already-provisioned real model on this project's own RTX 5090 (see the Codex Local Greenfield workstream's final report), but it is a real, honestly-documented gap: Codex Local's own health check (`Test-KILMStudioEndpoint`) only verifies that `GET /v1/models` answers at all, never that the specific target chat model is loaded and ready -- a reachable-but-not-yet-loaded LM Studio still reports `Healthy`.
 - **RuntimeUnavailable, never Broken.** If LM Studio is not reachable (not yet started, still loading, or genuinely not installed), Codex Local's own `Status` reports `RuntimeUnavailable` with a plain-language reason -- never `Broken`, and never a marker/config change. Starting LM Studio and re-running `Status` (no repair, no reinstall) returns to `Healthy` on its own.
 - **Restart is not a one-shot state.** Stopping LM Studio's server and Codex Local's own (per-invocation, non-daemon) process, then starting both again through the same managed starters, reaches the same working, callable state again -- proven in this workstream's isolated fixture suite via a real stop/restart cycle.
@@ -53,7 +53,7 @@ SearXNG is reachable through nginx at `/searxng`, proxying to a local `uwsgi`-ho
 
 ## OpenWebUI
 
-The Agent Pack is `1.9.0` and the Visual Pack is `2.0.5`.
+The Agent Pack is `1.10.0` and the Visual Pack is `2.0.5`.
 
 Current managed-profile policy:
 
@@ -67,7 +67,7 @@ Images remain visible chat content. MP4 output remains exactly one persistent do
 
 ## MCP Runtime and Local Control
 
-MCP Runtime `0.1.0` is the primary terminal and host-control backend for MCP-enabled KI-Stack profiles. It runs locally on `127.0.0.1:8021` through Open WebUI's MCP tool-server mechanism.
+MCP Runtime `0.3.0` is the primary terminal and host-control backend for MCP-enabled KI-Stack profiles. It runs locally on `127.0.0.1:8021` through Open WebUI's MCP tool-server mechanism.
 
 It exposes the managed tool surface for command execution, process control, filesystem operations, search, and file display. KI-Stack 2.16 builds Local Control on that same runtime rather than introducing another Windows-control service.
 
@@ -79,6 +79,8 @@ Operationally this means:
 - no second Local-Control port, runtime, or credential exists.
 
 The MCP Runtime is installed and reconciled by the Complete Installer. Since 2.18, the central start (`Start-KIStack.cmd`) also covers MCP Runtime: it starts before Open WebUI and is proven healthy through the existing MCP health contract; if that fails, Open WebUI is not started. The central stop stops Open WebUI first, MCP Runtime last. A target without MCP Runtime installed is unaffected.
+
+Direct lifecycle actions (`tools\mcp-runtime\current\Invoke-KIStackMcpRuntime.ps1 -Action ...`), as of 2.20: `Status` is cheap (PID, process identity, listener; no MCP handshake); `Health` runs the real MCP `initialize` + `list_tools` check including the expected tool surface; `Start` waits for the listener and runs exactly one health check; `Stop` stops only the verified process and needs no health check. The Desktop Control `ui_*` tools and `ui_execute_workflow` (several `ui_*` steps in one call) run on this same runtime; changing the chat model needs no rebuild of either.
 
 ## Native Memory
 
@@ -228,7 +230,7 @@ A first-time WSL2 activation on a genuinely empty machine can require a Windows 
 - **SearXNG appears unreachable**: check `systemctl status ki-stack-searxng uwsgi nginx valkey-server` inside the WSL Debian distribution; either `ki-stack-searxng` or `uwsgi` being active and healthy on port 8888 is a valid, expected state.
 - **An Open WebUI API-dependent step reports a credential-related Pending/Blocked state**: run `Test-KIStackOpenWebUICredential.ps1`. If no valid credential exists, bootstrap it with `Initialize-KIStackOpenWebUICredential.ps1`; do not fall back to a separately maintained temporary API key.
 
-The last complete, successful, physical Greenfield installation on an empty target was verified with Complete Installer 2.4.0. Later releases through 2.19.0 add regression, package, component, upgrade/reconcile, and real-target evidence but do not claim a newer complete empty-target Windows Greenfield run.
+The last complete, successful, physical Greenfield installation on an empty target was verified with Complete Installer 2.4.0. Later releases through 2.20.0 add regression, package, component, upgrade/reconcile, and real-target evidence but do not claim a newer complete empty-target Windows Greenfield run.
 
 ## Known open items
 

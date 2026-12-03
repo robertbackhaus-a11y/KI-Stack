@@ -1,18 +1,18 @@
-# KI-Stack Complete Installer 2.19.0
+# KI-Stack Complete Installer 2.20.0
 
-`KI-Stack-Complete-Installer-v2.19.0.zip` is the current published Complete Installer package.
+`KI-Stack-Complete-Installer-v2.20.0.zip` is the current published Complete Installer package.
 
-The current package provides the complete managed KI-Stack state through release 2.19.0. Its current architecture includes:
+The current package provides the complete managed KI-Stack state through release 2.20.0. Its current architecture includes:
 
 - Open WebUI `0.11.4` as reference version and `0.11.3` as minimum supported version; supported newer installations are preserved and never automatically downgraded.
 - ComfyUI `v0.34.0` as reference/minimum supported version; supported newer installations are preserved.
-- Desktop Control 0.1.1 with central WinApp 0.6.1 as the controlled Windows UIA layer; semantic operations with policy, target, secret, audit, and independent postcondition verification. MCP wiring remains intentionally deferred in 2.18.
+- Desktop Control 0.1.1 with central WinApp 0.6.1 as the controlled Windows UIA layer; semantic operations with policy, target, secret, audit, and independent postcondition verification. Exposed through MCP Runtime's ten `ui_*` tools since 2.19 and the deterministic `ui_execute_workflow` runner since 2.20; Desktop Control itself is unchanged in 2.20.
 - Codex Local `0.2.1` with isolated `CODEX_HOME`.
 - RAG `0.4.0` with global and project-scoped Knowledge collections.
-- OpenWebUI Agent Pack `1.9.0`.
+- OpenWebUI Agent Pack `1.10.0` with provider-agnostic base-model selection (`-BaseModelId`, then Config `baseModelId`, then the single offered model, then `defaultBaseModelId`).
 - OpenWebUI Visual Pack `2.0.5`.
 - Ballistics Pack `1.0.0`.
-- MCP Runtime `0.1.0` as the primary terminal/host-control backend for MCP-enabled profiles on `127.0.0.1:8021`.
+- MCP Runtime `0.3.0` as the primary terminal/host-control backend for MCP-enabled profiles on `127.0.0.1:8021`, including `ui_execute_workflow` and the Status/Health/Start/Stop lifecycle split of 2.20.
 - Local Control on the existing MCP Runtime, with no second Windows-control runtime, port, or credential.
 - Open Terminal `0.1.1` remains fully managed and lifecycle-integrated as a supported fallback/rollback backend; MCP Runtime is the primary terminal/host-control path for production MCP-enabled profiles.
 - Native Open WebUI Memory for the managed profiles defined by the Agent Pack policy.
@@ -27,12 +27,12 @@ Memory policy in the current package:
 
 The 2.17 database-protection contract includes online `webui.db` backup using SQLite `VACUUM INTO`, integrity validation, controlled restore tooling, pre-restore safety backup, WAL/SHM handling, and post-restore health verification.
 
-Validation claims remain scope-specific. The last complete physical empty-target Windows Greenfield installation was performed with 2.4.0. Later releases through 2.19.0 add repository regression, deterministic package, component, upgrade/reconcile, and real-target acceptance evidence without claiming a newer complete Greenfield run.
-- Heretic is the only chat LLM.
+Validation claims remain scope-specific. The last complete physical empty-target Windows Greenfield installation was performed with 2.4.0. Later releases through 2.20.0 add repository regression, deterministic package, component, upgrade/reconcile, and real-target acceptance evidence without claiming a newer complete Greenfield run.
+- Heretic is the installer-provisioned default chat LLM; the operator may choose another model.
 - Nomic is embedding-only.
 - Z-Image uses only `Qwen3-4b-Z-Image-Engineer-V4-Q8_0.gguf`.
 - Active visual workflows are Z-Image Turbo and WAN2.2 T2V 14B with both LightX2V four-step LoRAs.
-- Visual Pack is 2.0.5; Agent Pack is 1.9.0; Models / Workflows is 2.0.3.
+- Visual Pack is 2.0.5; Agent Pack is 1.10.0; Models / Workflows is 2.0.3.
 - Missing models, including embedding-only `nomic-embed-text-v1.5.Q4_K_M.gguf`, are downloaded automatically. Valid targets and optional caches/preloads are reused only after size and SHA-256 verification. A partial download already at its expected final size is verified directly against that size/SHA256 contract and never re-requested over the network (a real Greenfield-run defect where this case triggered an HTTP 416 from the source has been fixed and reverified against a live target).
 - Open WebUI API-dependent installer operations use the centralized persistent KI-Stack OpenWebUI credential. If no valid credential is available, dependent work is reported as controlled Pending/Blocked rather than using a separately maintained temporary administrator API key.
 - `WaitingForUserAction` now means only that OpenWebUI and ComfyUI are both reachable but first login/API key is still missing. If OpenWebUI or ComfyUI stays unreachable beyond its bounded readiness wait, the installer fails with a real error instead of waiting indefinitely for a user action that cannot happen.

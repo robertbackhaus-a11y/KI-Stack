@@ -6,7 +6,7 @@ $ErrorActionPreference = 'Stop'
 $source = [IO.Path]::GetFullPath($PSScriptRoot)
 $output = [IO.Path]::GetFullPath($OutputDirectory)
 New-Item -ItemType Directory -Path $output -Force | Out-Null
-$zip = Join-Path $output 'KI-Stack-OpenWebUI-Agent-Pack-v1.9.0.zip'
+$zip = Join-Path $output 'KI-Stack-OpenWebUI-Agent-Pack-v1.10.0.zip'
 $sidecar = "$zip.sha256"
 if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
 Add-Type -AssemblyName System.IO.Compression

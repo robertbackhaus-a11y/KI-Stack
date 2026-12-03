@@ -151,7 +151,7 @@ function Get-KIMcpRuntimeInstallPaths {
 
 $script:KIMcpRuntimeRequiredDeployedFiles = @(
     'VERSION', 'MANIFEST.json', 'SHA256SUMS.txt', 'Invoke-KIStackMcpRuntime.ps1', 'McpRuntime.psm1',
-    'Config/mcp-runtime.config.json', 'Scripts/mcp_launcher.py', 'Scripts/ki_desktop_control_tools.py',
+    'Config/mcp-runtime.config.json', 'Scripts/mcp_launcher.py', 'Scripts/ki_desktop_control_tools.py', 'Scripts/ki_ui_workflow.py',
     'Vendor/KIStackOpenWebUICredential.psm1', 'Vendor/KIStackPathContext.psm1'
 )
 
@@ -215,7 +215,7 @@ function Test-KIMcpRuntimeDeployed {
     # Source <-> Target by SHA256 (Test-KIMcpRuntimeSourceParity), so a changed payload at an
     # unchanged component VERSION is correctly reported non-compliant instead of skipped. Omitted
     # => the previous, weaker "is the target internally self-consistent" behaviour only.
-    param([Parameter(Mandatory)][string]$TargetRoot, [string]$ExpectedVersion = '0.2.0', [string]$SourceRoot)
+    param([Parameter(Mandatory)][string]$TargetRoot, [string]$ExpectedVersion = '0.3.0', [string]$SourceRoot)
     $p = Get-KIMcpRuntimeInstallPaths -TargetRoot $TargetRoot
     if (-not (Test-Path -LiteralPath $p.packageRoot -PathType Container)) { return [pscustomobject]@{ ok = $false; reason = 'package-root-missing'; paths = $p } }
     if (-not (Test-Path -LiteralPath $p.versionStamp -PathType Leaf)) { return [pscustomobject]@{ ok = $false; reason = 'version-stamp-missing'; paths = $p } }
@@ -380,8 +380,9 @@ function Get-KIMcpRuntimeStartArguments {
 
 function Get-KIMcpRuntimeExpectedUiTools {
     # Single source of truth for the PowerShell-side tool-surface check -- mirrors
-    # Scripts/ki_desktop_control_tools.py's own UI_TOOL_TO_OPERATION keys exactly (2.19 Phase 1).
-    @('ui_list_windows', 'ui_inspect_window', 'ui_find_element', 'ui_get_properties', 'ui_get_value', 'ui_screenshot', 'ui_wait_for', 'ui_set_value', 'ui_invoke', 'ui_focus')
+    # Scripts/ki_desktop_control_tools.py's own UI_TOOL_TO_OPERATION keys exactly (2.19 Phase 1),
+    # plus Scripts/ki_ui_workflow.py's ui_execute_workflow on the same instance (2.20 Phase 1).
+    @('ui_list_windows', 'ui_inspect_window', 'ui_find_element', 'ui_get_properties', 'ui_get_value', 'ui_screenshot', 'ui_wait_for', 'ui_set_value', 'ui_invoke', 'ui_focus', 'ui_execute_workflow')
 }
 
 function Get-KIMcpRuntimeForbiddenUiTools {
@@ -410,9 +411,13 @@ function Test-KIMcpRuntimeHealthy {
     # (a working MCP connection) so existing callers (Wait-/Start-/Get-Status) are unaffected;
     # the new fields are purely additive.
     param([Parameter(Mandatory)][object]$Config, [Parameter(Mandatory)][Security.SecureString]$ApiKey, [int]$RequestTimeoutSeconds = 5, [string]$OpenWebUIPythonExe = 'C:\KI-Stack\python\venvs\openwebui\Scripts\python.exe')
+    #
+    # 2.20 Phase 3: additive `healthy` (reachable AND expected tool surface AND no forbidden tool)
+    # and `durationMs` (wall-clock time of this one check, returned per call, never persisted).
+    $stopwatch = [Diagnostics.Stopwatch]::StartNew()
     $uri = "http://$($Config.host):$($Config.port)/mcp"
     if (-not (Test-Path -LiteralPath $OpenWebUIPythonExe -PathType Leaf)) {
-        return [pscustomobject]@{ reachable = $false; uri = $uri; error = "Open-WebUI-Python nicht gefunden unter $OpenWebUIPythonExe (fuer den MCP-Health-Check benoetigt)." }
+        return [pscustomobject]@{ reachable = $false; healthy = $false; uri = $uri; error = "Open-WebUI-Python nicht gefunden unter $OpenWebUIPythonExe (fuer den MCP-Health-Check benoetigt)."; durationMs = [int]$stopwatch.ElapsedMilliseconds }
     }
     $plainKey = ConvertFrom-KIMcpRuntimeSecureStringTransient -Value $ApiKey
     $checkScript = @'
@@ -447,6 +452,8 @@ asyncio.run(main())
             $missingOpenTerminalTools = @(Get-KIMcpRuntimeBaselineOpenTerminalTools | Where-Object { $toolNames -notcontains $_ })
             [pscustomobject]@{
                 reachable = [bool]$parsed.ok
+                healthy = ([bool]$parsed.ok -and $missingUiTools.Count -eq 0 -and $presentForbiddenUiTools.Count -eq 0 -and $missingOpenTerminalTools.Count -eq 0)
+                durationMs = [int]$stopwatch.ElapsedMilliseconds
                 uri = $uri
                 toolCount = [int]$parsed.toolCount
                 toolNames = $toolNames
@@ -458,7 +465,7 @@ asyncio.run(main())
                 missingOpenTerminalTools = $missingOpenTerminalTools
             }
         } else {
-            [pscustomobject]@{ reachable = $false; uri = $uri; error = ($output -join "`n") }
+            [pscustomobject]@{ reachable = $false; healthy = $false; uri = $uri; error = ($output -join "`n"); durationMs = [int]$stopwatch.ElapsedMilliseconds }
         }
     } finally {
         $plainKey = $null
@@ -466,32 +473,84 @@ asyncio.run(main())
     }
 }
 
+function Get-KIMcpRuntimeListenerProcessId {
+    # 2.20 Phase 3: cheap, local-only listener probe. Returns the PID that owns a LISTEN socket on
+    # exactly the configured local address and port ($Config.host:$Config.port), or $null. No MCP
+    # handshake, no remote sockets, no port scan -- PowerShell's own Get-NetTCPConnection only.
+    # Single implementation, used by Status, the Start listener wait and Start's port-owner PID
+    # resolution alike.
+    param([Parameter(Mandatory)][object]$Config)
+    $listener = Get-NetTCPConnection -State Listen -LocalAddress ([string]$Config.host) -LocalPort ([int]$Config.port) -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($null -eq $listener) { return $null }
+    [int]$listener.OwningProcess
+}
+
+function Get-KIMcpRuntimeTrackedProcessState {
+    # 2.20 Phase 3: the PID file's raw state for Status/Stop, without collapsing "process gone" and
+    # "PID reused by a foreign process" into the same $null the way Get-KIMcpRuntimeTrackedProcessId
+    # (still used by Start) does. Identity is still Test-KIMcpRuntimeProcessIdentity -- unchanged.
+    param([Parameter(Mandatory)][object]$Paths, [Parameter(Mandatory)][object]$Config, [string[]]$AllowedNames = @('uv.exe', 'uvx.exe', 'python.exe'))
+    $state = [ordered]@{ pidFilePresent = $false; processId = $null; processExists = $false; processIdentityValid = $false }
+    if (-not (Test-Path -LiteralPath $Paths.pidFile -PathType Leaf)) { return [pscustomobject]$state }
+    $state.pidFilePresent = $true
+    $raw = (Get-Content -LiteralPath $Paths.pidFile -Raw).Trim()
+    if ($raw -notmatch '^\d+$') { return [pscustomobject]$state }
+    $state.processId = [int]$raw
+    $state.processExists = $null -ne (Get-Process -Id $state.processId -ErrorAction SilentlyContinue)
+    if ($state.processExists) {
+        $state.processIdentityValid = [bool](Test-KIMcpRuntimeProcessIdentity -ProcessId $state.processId -Port ([int]$Config.port) -WorkspacePath $Paths.workspace -AllowedNames $AllowedNames)
+    }
+    [pscustomobject]$state
+}
+
 function Wait-KIMcpRuntimeHealthy {
-    param([Parameter(Mandatory)][object]$Config, [Parameter(Mandatory)][Security.SecureString]$ApiKey, [Diagnostics.Process]$Process)
+    # 2.20 Phase 3: listener wait + exactly ONE real MCP health handshake. The startup wait only
+    # polls cheap local state (launcher process alive, listener on the configured host:port); the
+    # full initialize + list_tools round-trip (Test-KIMcpRuntimeHealthy, unchanged) runs once,
+    # after the listener exists. Timeout comes from the existing config (health.timeoutSeconds).
+    param([Parameter(Mandatory)][object]$Config, [Parameter(Mandatory)][Security.SecureString]$ApiKey, [Diagnostics.Process]$Process, [int]$ListenerPollMilliseconds = 200)
     $timeoutSeconds = [int]$Config.health.timeoutSeconds
-    $intervalSeconds = [int]$Config.health.intervalSeconds
     $requestTimeoutSeconds = [int]$Config.health.requestTimeoutSeconds
-    $deadline = (Get-Date).AddSeconds($timeoutSeconds)
-    do {
-        $probe = Test-KIMcpRuntimeHealthy -Config $Config -ApiKey $ApiKey -RequestTimeoutSeconds $requestTimeoutSeconds
-        if ([bool]$probe.reachable) { return [pscustomobject]@{ passed = $true; probe = $probe } }
+    $stopwatch = [Diagnostics.Stopwatch]::StartNew()
+    $listenerProcessId = $null
+    while ($true) {
+        $listenerProcessId = Get-KIMcpRuntimeListenerProcessId -Config $Config
+        if ($null -ne $listenerProcessId) { break }
         if ($null -ne $Process -and $Process.HasExited) {
-            return [pscustomobject]@{ passed = $false; probe = $probe; reason = "MCP-Runtime-Prozess wurde vorzeitig mit Exitcode $($Process.ExitCode) beendet." }
+            return [pscustomobject]@{ passed = $false; stage = 'Listener'; listenerProcessId = $null; listenerReadyMs = $null; healthCheckMs = $null; probe = $null; reason = "MCP-Runtime-Prozess wurde vor Listener-Bereitschaft mit Exitcode $($Process.ExitCode) beendet." }
         }
-        Start-Sleep -Seconds $intervalSeconds
-    } while ((Get-Date) -lt $deadline)
-    [pscustomobject]@{ passed = $false; probe = $probe; reason = "MCP Runtime ist nach $timeoutSeconds Sekunden unter $($probe.uri) nicht erreichbar (Timeout)." }
+        if ($stopwatch.Elapsed.TotalSeconds -ge $timeoutSeconds) {
+            return [pscustomobject]@{ passed = $false; stage = 'Listener'; listenerProcessId = $null; listenerReadyMs = $null; healthCheckMs = $null; probe = $null; reason = "Kein Listener auf $($Config.host):$($Config.port) nach $timeoutSeconds Sekunden (Timeout)." }
+        }
+        Start-Sleep -Milliseconds $ListenerPollMilliseconds
+    }
+    $listenerReadyMs = [int]$stopwatch.ElapsedMilliseconds
+    $probe = Test-KIMcpRuntimeHealthy -Config $Config -ApiKey $ApiKey -RequestTimeoutSeconds $requestTimeoutSeconds
+    $healthCheckMs = [int]$stopwatch.ElapsedMilliseconds - $listenerReadyMs
+    $passed = [bool]$probe.healthy
+    [pscustomobject]@{
+        passed = $passed
+        stage = 'Health'
+        listenerProcessId = $listenerProcessId
+        listenerReadyMs = $listenerReadyMs
+        healthCheckMs = $healthCheckMs
+        probe = $probe
+        reason = if ($passed) { $null } elseif (-not [bool]$probe.reachable) { "MCP-Health-Handshake unter $($probe.uri) fehlgeschlagen." } else { "MCP Runtime erreichbar, aber Tool-Oberflaeche nicht wie erwartet (missingUi=$(@($probe.missingUiTools) -join ','); forbidden=$(@($probe.presentForbiddenUiTools) -join ','); missingOpenTerminal=$(@($probe.missingOpenTerminalTools) -join ','))." }
+    }
 }
 
 function Start-KIMcpRuntime {
     # Idempotent: an identity-verified, already-healthy MCP Runtime process returns
     # AlreadyRunning instead of starting a second instance on the same port.
+    # 2.20 Phase 3: launch -> wait for the local listener (cheap) -> ONE MCP health handshake.
+    # Never repeated initialize/list_tools polling. Fail closed on every startup error.
     param(
         [string]$PackageRoot = $PSScriptRoot,
         [string]$TargetRoot = 'C:\KI-Stack',
         [string[]]$AllowedProcessNames = @('uv.exe', 'uvx.exe', 'python.exe'),
         [object]$ConfigOverride = $null
     )
+    $stopwatch = [Diagnostics.Stopwatch]::StartNew()
     $config = if ($null -ne $ConfigOverride) { $ConfigOverride } else { Get-KIMcpRuntimeConfig -PackageRoot $PackageRoot }
     $paths = Get-KIMcpRuntimePaths -TargetRoot $TargetRoot
     New-KIMcpRuntimeDirectory $paths.stateRoot
@@ -501,9 +560,17 @@ function Start-KIMcpRuntime {
 
     $trackedId = Get-KIMcpRuntimeTrackedProcessId -Paths $paths -Config $config -AllowedNames $AllowedProcessNames
     if ($null -ne $trackedId) {
+        # One health handshake for the already-running, identity-verified process.
         $probe = Test-KIMcpRuntimeHealthy -Config $config -ApiKey $ensured.credential.apiKey -RequestTimeoutSeconds ([int]$config.health.requestTimeoutSeconds)
-        if ([bool]$probe.reachable) { return [pscustomobject]@{ passed = $true; status = 'AlreadyRunning'; processId = $trackedId; endpoint = $probe.uri; mutatesTarget = $false } }
+        if ([bool]$probe.healthy) {
+            return [pscustomobject]@{ passed = $true; status = 'AlreadyRunning'; processId = $trackedId; endpoint = $probe.uri; healthCheckMs = $probe.durationMs; startupDurationMs = [int]$stopwatch.ElapsedMilliseconds; mutatesTarget = $false }
+        }
+        # A verified runtime is running but not healthy: never start a second instance on the
+        # same port next to it. Fail closed; Stop (no health dependency) clears it.
+        return [pscustomobject]@{ passed = $false; status = 'Failed'; processId = $trackedId; reason = 'Verifizierter MCP-Runtime-Prozess laeuft, ist aber nicht gesund -- zuerst Stop ausfuehren.'; healthCheckMs = $probe.durationMs; startupDurationMs = [int]$stopwatch.ElapsedMilliseconds; mutatesTarget = $false }
     } elseif (Test-Path -LiteralPath $paths.pidFile -PathType Leaf) {
+        # Stale PID file (process gone, or PID reused by a foreign process): only the file is
+        # removed -- the foreign process is never touched.
         Remove-Item -LiteralPath $paths.pidFile -Force -ErrorAction SilentlyContinue
     }
 
@@ -545,58 +612,100 @@ function Start-KIMcpRuntime {
     Set-Content -LiteralPath $paths.pidFile -Value ([string]$process.Id) -Encoding ascii
 
     $health = Wait-KIMcpRuntimeHealthy -Config $config -ApiKey $ensured.credential.apiKey -Process $process
+    $listenerOwnerVerified = ($null -ne $health.listenerProcessId) -and (Test-KIMcpRuntimeProcessIdentity -ProcessId $health.listenerProcessId -Port ([int]$config.port) -WorkspacePath $paths.workspace -AllowedNames $AllowedProcessNames)
     if (-not [bool]$health.passed) {
+        # Clean up only what this call started: the launcher, and the listener owner only if it
+        # passes the same identity check. Never a bare port-owner kill.
         if (-not $process.HasExited) { try { Stop-Process -Id $process.Id -Force -ErrorAction Stop } catch {} }
+        if ($listenerOwnerVerified -and $health.listenerProcessId -ne $process.Id) { try { Stop-Process -Id $health.listenerProcessId -Force -ErrorAction Stop } catch {} }
         Remove-Item -LiteralPath $paths.pidFile -Force -ErrorAction SilentlyContinue
-        return [pscustomobject]@{ passed = $false; status = 'Failed'; reason = $health.reason; processId = $process.Id; mutatesTarget = $true }
+        return [pscustomobject]@{ passed = $false; status = 'Failed'; stage = $health.stage; reason = $health.reason; processId = $process.Id; listenerReadyMs = $health.listenerReadyMs; healthCheckMs = $health.healthCheckMs; startupDurationMs = [int]$stopwatch.ElapsedMilliseconds; mutatesTarget = $true }
     }
 
-    $realProcessId = $process.Id
-    $portOwner = Get-NetTCPConnection -LocalPort ([int]$config.port) -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty OwningProcess
-    if ($null -ne $portOwner -and (Test-KIMcpRuntimeProcessIdentity -ProcessId $portOwner -Port ([int]$config.port) -WorkspacePath $paths.workspace -AllowedNames $AllowedProcessNames)) {
-        $realProcessId = $portOwner
-    }
+    $realProcessId = if ($listenerOwnerVerified) { $health.listenerProcessId } else { $process.Id }
     Set-Content -LiteralPath $paths.pidFile -Value ([string]$realProcessId) -Encoding ascii
 
-    [pscustomobject]@{ passed = $true; status = 'Started'; processId = $realProcessId; endpoint = $health.probe.uri; toolCount = $health.probe.toolCount; apiKeyCreated = [bool]$ensured.created; mutatesTarget = $true }
+    [pscustomobject]@{ passed = $true; status = 'Started'; processId = $realProcessId; endpoint = $health.probe.uri; toolCount = $health.probe.toolCount; apiKeyCreated = [bool]$ensured.created; listenerReadyMs = $health.listenerReadyMs; healthCheckMs = $health.healthCheckMs; startupDurationMs = [int]$stopwatch.ElapsedMilliseconds; mutatesTarget = $true }
 }
 
 function Stop-KIMcpRuntime {
     # Stops ONLY the identity-verified, KI-Stack-tracked MCP Runtime process -- never a pauschal
-    # process-name sweep. A missing or stale PID file is treated as "already stopped", never an
-    # error (mirrors OpenTerminal.psm1's Stop-KIOpenTerminal exactly).
-    param([string]$PackageRoot = $PSScriptRoot, [string]$TargetRoot = 'C:\KI-Stack', [string[]]$AllowedProcessNames = @('uv.exe', 'uvx.exe', 'python.exe'), [object]$ConfigOverride = $null)
+    # process-name sweep, never the port owner as such, never taskkill. A missing PID file or an
+    # already-gone process is "already stopped", never an error (mirrors OpenTerminal.psm1).
+    # 2.20 Phase 3: no MCP health dependency (a broken runtime must still stop); waits until the
+    # verified process is gone; a PID reused by a foreign process (identity mismatch) is never
+    # killed and is NOT reported as stopped.
+    param([string]$PackageRoot = $PSScriptRoot, [string]$TargetRoot = 'C:\KI-Stack', [string[]]$AllowedProcessNames = @('uv.exe', 'uvx.exe', 'python.exe'), [object]$ConfigOverride = $null, [int]$ExitWaitSeconds = 10)
+    $stopwatch = [Diagnostics.Stopwatch]::StartNew()
     $config = if ($null -ne $ConfigOverride) { $ConfigOverride } else { Get-KIMcpRuntimeConfig -PackageRoot $PackageRoot }
     $paths = Get-KIMcpRuntimePaths -TargetRoot $TargetRoot
-    $trackedId = Get-KIMcpRuntimeTrackedProcessId -Paths $paths -Config $config -AllowedNames $AllowedProcessNames
-    if (Test-Path -LiteralPath $paths.pidFile -PathType Leaf) { Remove-Item -LiteralPath $paths.pidFile -Force -ErrorAction SilentlyContinue }
-    if ($null -eq $trackedId) { return [pscustomobject]@{ passed = $true; status = 'AlreadyStopped'; mutatesTarget = $false } }
-    Stop-Process -Id $trackedId -Force -ErrorAction Stop
-    [pscustomobject]@{ passed = $true; status = 'Stopped'; processId = $trackedId; mutatesTarget = $true }
+    $tracked = Get-KIMcpRuntimeTrackedProcessState -Paths $paths -Config $config -AllowedNames $AllowedProcessNames
+    if (-not $tracked.processExists) {
+        if ($tracked.pidFilePresent) { Remove-Item -LiteralPath $paths.pidFile -Force -ErrorAction SilentlyContinue }
+        return [pscustomobject]@{ passed = $true; status = 'AlreadyStopped'; processId = $tracked.processId; durationMs = [int]$stopwatch.ElapsedMilliseconds; mutatesTarget = $false }
+    }
+    if (-not $tracked.processIdentityValid) {
+        return [pscustomobject]@{ passed = $false; status = 'IdentityMismatch'; processId = $tracked.processId; reason = "PID $($tracked.processId) gehoert nicht (mehr) zur MCP Runtime -- nicht beendet, PID-Datei bleibt bestehen (wird beim naechsten Start bereinigt)."; durationMs = [int]$stopwatch.ElapsedMilliseconds; mutatesTarget = $false }
+    }
+    try {
+        Stop-Process -Id $tracked.processId -Force -ErrorAction Stop
+    } catch {
+        return [pscustomobject]@{ passed = $false; status = 'StopFailed'; processId = $tracked.processId; reason = $_.Exception.Message; durationMs = [int]$stopwatch.ElapsedMilliseconds; mutatesTarget = $false }
+    }
+    while ($null -ne (Get-Process -Id $tracked.processId -ErrorAction SilentlyContinue)) {
+        if ($stopwatch.Elapsed.TotalSeconds -ge $ExitWaitSeconds) {
+            return [pscustomobject]@{ passed = $false; status = 'StopFailed'; processId = $tracked.processId; reason = "Prozess $($tracked.processId) nach $ExitWaitSeconds Sekunden noch aktiv."; durationMs = [int]$stopwatch.ElapsedMilliseconds; mutatesTarget = $true }
+        }
+        Start-Sleep -Milliseconds 100
+    }
+    Remove-Item -LiteralPath $paths.pidFile -Force -ErrorAction SilentlyContinue
+    [pscustomobject]@{ passed = $true; status = 'Stopped'; processId = $tracked.processId; durationMs = [int]$stopwatch.ElapsedMilliseconds; mutatesTarget = $true }
 }
 
 function Get-KIMcpRuntimeStatus {
     # Read-only. Never includes the API key.
-    param([string]$PackageRoot = $PSScriptRoot, [string]$TargetRoot = 'C:\KI-Stack', [string[]]$AllowedProcessNames = @('uv.exe', 'uvx.exe', 'python.exe'), [object]$ConfigOverride = $null)
+    # 2.20 Phase 3: cheap local state only -- PID file -> process exists -> identity -> listener on
+    # the configured host:port. No MCP handshake unless -IncludeHealth is given explicitly (the
+    # `Health` action); `healthy` is $null otherwise.
+    param([string]$PackageRoot = $PSScriptRoot, [string]$TargetRoot = 'C:\KI-Stack', [string[]]$AllowedProcessNames = @('uv.exe', 'uvx.exe', 'python.exe'), [object]$ConfigOverride = $null, [switch]$IncludeHealth)
+    $stopwatch = [Diagnostics.Stopwatch]::StartNew()
     $config = if ($null -ne $ConfigOverride) { $ConfigOverride } else { Get-KIMcpRuntimeConfig -PackageRoot $PackageRoot }
     $paths = Get-KIMcpRuntimePaths -TargetRoot $TargetRoot
     $endpoint = "http://$($config.host):$($config.port)/mcp"
-    $trackedId = Get-KIMcpRuntimeTrackedProcessId -Paths $paths -Config $config -AllowedNames $AllowedProcessNames
-    if ($null -eq $trackedId) {
-        return [pscustomobject][ordered]@{ passed = $true; state = 'Stopped'; endpoint = $endpoint; processId = $null; healthCheck = 'NotApplicable'; mutatesTarget = $false }
+    $tracked = Get-KIMcpRuntimeTrackedProcessState -Paths $paths -Config $config -AllowedNames $AllowedProcessNames
+    $listenerProcessId = Get-KIMcpRuntimeListenerProcessId -Config $config
+    $listenerPresent = ($null -ne $listenerProcessId) -and $tracked.processIdentityValid -and (
+        ($listenerProcessId -eq $tracked.processId) -or
+        (Test-KIMcpRuntimeProcessIdentity -ProcessId $listenerProcessId -Port ([int]$config.port) -WorkspacePath $paths.workspace -AllowedNames $AllowedProcessNames))
+    $state = if (-not $tracked.processIdentityValid) { 'Stopped' } elseif ($listenerPresent) { 'Running' } else { 'Failed' }
+    $healthy = $null
+    $healthCheck = if ($state -eq 'Stopped') { 'NotApplicable' } else { 'NotPerformed' }
+    $healthCheckMs = $null
+    if ($IncludeHealth -and $state -ne 'Stopped') {
+        $credential = Get-KIMcpRuntimeCredential -TargetRoot $TargetRoot
+        if ($null -eq $credential -or [bool]$credential.decryptionFailed) {
+            $healthCheck = 'CredentialUnavailable'
+        } else {
+            $probe = Test-KIMcpRuntimeHealthy -Config $config -ApiKey $credential.apiKey -RequestTimeoutSeconds ([int]$config.health.requestTimeoutSeconds)
+            $healthy = [bool]$probe.healthy
+            $healthCheck = if ([bool]$probe.reachable) { 'Reachable' } else { 'Unreachable' }
+            $healthCheckMs = $probe.durationMs
+            if (-not $healthy) { $state = 'Failed' }
+        }
     }
-    $credential = Get-KIMcpRuntimeCredential -TargetRoot $TargetRoot
-    if ($null -eq $credential -or [bool]$credential.decryptionFailed) {
-        return [pscustomobject][ordered]@{ passed = $true; state = 'Running'; endpoint = $endpoint; processId = $trackedId; healthCheck = 'CredentialUnavailable'; mutatesTarget = $false }
-    }
-    $probe = Test-KIMcpRuntimeHealthy -Config $config -ApiKey $credential.apiKey -RequestTimeoutSeconds ([int]$config.health.requestTimeoutSeconds)
-    $state = if ([bool]$probe.reachable) { 'Running' } else { 'Failed' }
     [pscustomobject][ordered]@{
-        passed = $true
+        # Status itself always passes (it only reports); the explicit Health action passes only when healthy.
+        passed = if ($IncludeHealth) { $healthy -eq $true } else { $true }
         state = $state
         endpoint = $endpoint
-        processId = $trackedId
-        healthCheck = if ([bool]$probe.reachable) { 'Reachable' } else { 'Unreachable' }
+        processId = if ($tracked.processIdentityValid) { $tracked.processId } else { $null }
+        processIdentityValid = [bool]$tracked.processIdentityValid
+        stalePidFile = ($tracked.pidFilePresent -and -not $tracked.processIdentityValid)
+        listenerPresent = [bool]$listenerPresent
+        healthy = $healthy
+        healthCheck = $healthCheck
+        healthCheckMs = $healthCheckMs
+        durationMs = [int]$stopwatch.ElapsedMilliseconds
         mutatesTarget = $false
     }
 }

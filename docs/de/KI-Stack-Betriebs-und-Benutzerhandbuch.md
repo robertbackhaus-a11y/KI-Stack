@@ -1,4 +1,4 @@
-# KI-Stack 2.19.0 – Betriebs- und Benutzerhandbuch
+# KI-Stack 2.20.0 – Betriebs- und Benutzerhandbuch
 
 ## Normalbetrieb
 
@@ -12,7 +12,7 @@ Verwende PowerShell 7. Halte die Paketdateien zusammen und starte keine einzelne
 
 ## Modelle und Workflows
 
-Heretic ist das einzige Chat-LLM; Nomic dient ausschließlich Embeddings. Z-Image verwendet das offizielle `Qwen3-4b-Z-Image-Engineer-V4-Q8_0.gguf`. Die einzigen aktiven visuellen Workflows sind Z-Image Turbo und WAN2.2 T2V 14B mit beiden LightX2V-4-Step-LoRAs. FLUX, Krea, Pony, WAN-5B/I2V und Legacy-Image-Pack-Workflows sind nicht aktiv.
+Heretic ist das vom Installer bereitgestellte Standard-Chat-LLM (der Betreiber kann ein anderes Modell wählen, siehe Technische Dokumentation, "Modellwahl"); Nomic dient ausschließlich Embeddings. Z-Image verwendet das offizielle `Qwen3-4b-Z-Image-Engineer-V4-Q8_0.gguf`. Die einzigen aktiven visuellen Workflows sind Z-Image Turbo und WAN2.2 T2V 14B mit beiden LightX2V-4-Step-LoRAs. FLUX, Krea, Pony, WAN-5B/I2V und Legacy-Image-Pack-Workflows sind nicht aktiv.
 
 Fehlende benötigte Modelle werden automatisch aus revisionsgebundenen Quellen geladen. Gültige Ziele und optionale Cache-/Preload-Dateien werden nur nach Größen- und SHA-256-Prüfung wiederverwendet. Unterbrochene Übertragungen werden, sofern unterstützt, fortgesetzt. Falsche Größe oder falscher Hash schlägt sicher fehl; keine ungültige Datei wird aktiviert.
 
@@ -41,7 +41,7 @@ Codex Local umschließt die `@openai/codex`-CLI mit einer eigenen, verwalteten N
 
 - **Erstinstallation.** LM Studio wird über `winget install --id ElementLabs.LMStudio --exact --silent --accept-package-agreements --accept-source-agreements --disable-interactivity` installiert -- vollständig nicht-interaktiv, kein GUI-Dialog manuell zu bestätigen. Das installiert nur die Anwendung; der API-Server wird dabei noch nicht gestartet, kein Modell ausgewählt.
 - **First Boot / Headless-API-Modus.** Der verwaltete Starter (`Start-KIStack-LMStudio.cmd`) bringt den API-Server tatsächlich hoch, beim allerersten Lauf genauso wie bei jedem späteren: Ist die `lms`-CLI noch nicht auflösbar (ein echter First Boot -- `lms` wird erst nach Abschluss der eigenen Ersteinrichtung der LM-Studio-GUI nach `%USERPROFILE%\.lmstudio\bin` geschrieben), startet der Starter einmalig die GUI, wartet bis zu ~90s auf `lms`, führt dann `lms server start --port 1234 --bind 127.0.0.1` aus und bestätigt, dass `GET http://127.0.0.1:1234/v1/models` antwortet, bevor er mit Exitcode 0 endet. Kein manueller GUI-Konfigurationsschritt ist irgendwo in diesem Pfad erforderlich.
-- **Modellvertrag.** Das einzige unterstützte Chat-Modell ist `qwen3.6-27b-uncensored-heretic-v2-native-mtp-preserved` (`Contracts/PAYLOADS.json`s `modelPolicy.chatModels`), hinterlegt durch `Qwen3.6-27B-uncensored-heretic-v2-Native-MTP-Preserved-Q5_K_M.gguf` aus einer revisionsgebundenen Hugging-Face-Quelle, vor Aktivierung durch exakte Größe und SHA-256 verifiziert (`Contracts/PAYLOADS.json`s `policy.automaticDownload`/`verifyBeforeActivation`) und in LM Studios eigenem Standard-Modellbaum abgelegt (`%USERPROFILE%\.lmstudio\models\<Publisher>\<Repo>\...`) -- nie in einem separaten KI-Stack-eigenen Modellverzeichnis.
+- **Modellvertrag.** Das vom Installer bereitgestellte Standard-Chat-Modell (keine Pflicht; der Stack ist modellagnostisch, der Betreiber wählt Provider und Modell) ist `qwen3.6-27b-uncensored-heretic-v2-native-mtp-preserved` (`Contracts/PAYLOADS.json`s `modelPolicy.chatModels`), hinterlegt durch `Qwen3.6-27B-uncensored-heretic-v2-Native-MTP-Preserved-Q5_K_M.gguf` aus einer revisionsgebundenen Hugging-Face-Quelle, vor Aktivierung durch exakte Größe und SHA-256 verifiziert (`Contracts/PAYLOADS.json`s `policy.automaticDownload`/`verifyBeforeActivation`) und in LM Studios eigenem Standard-Modellbaum abgelegt (`%USERPROFILE%\.lmstudio\models\<Publisher>\<Repo>\...`) -- nie in einem separaten KI-Stack-eigenen Modellverzeichnis.
 - **Modell-Laden ist real, aber implizit.** Nirgendwo in diesem Repository wird für das Chat-Modell explizit `lms load` aufgerufen, so wie es RAGs eigenes Modul für sein Embedding-Modell tut (`Assert-RAGEmbeddingModelReady` in `KIStackRAG.psm1`) -- das Chat-Modell soll über LM Studios eigenes Just-in-Time-Laden bereit werden, ausgelöst durch die erste echte Inferenzanfrage. Das hat in einem echten, nicht-Greenfield-Test gegen das bereits vorhandene reale Modell auf der eigenen RTX 5090 dieses Projekts zuverlässig funktioniert (siehe Abschlussbericht des Codex-Local-Greenfield-Workstreams), ist aber eine echte, ehrlich dokumentierte Lücke: Codex Locals eigener Health-Check (`Test-KILMStudioEndpoint`) prüft nur, ob `GET /v1/models` überhaupt antwortet, nie ob das konkrete Ziel-Chat-Modell geladen und bereit ist -- ein erreichbares, aber noch nicht geladenes LM Studio meldet weiterhin `Healthy`.
 - **RuntimeUnavailable, nie Broken.** Ist LM Studio nicht erreichbar (noch nicht gestartet, noch am Laden, oder tatsächlich nicht installiert), meldet Codex Locals eigener `Status` `RuntimeUnavailable` mit einem Klartextgrund -- nie `Broken`, und nie eine Marker-/Config-Änderung. LM Studio starten und `Status` erneut ausführen (kein Repair, keine Neuinstallation) kehrt von selbst zu `Healthy` zurück.
 - **Neustart ist kein Einmalzustand.** LM Studios Server und Codex Locals eigenen (pro Aufruf, nicht dauerhaften) Prozess zu stoppen und beide anschließend über dieselben verwalteten Starter erneut zu starten, erreicht denselben funktionierenden, aufrufbaren Zustand erneut -- in diesem Workstream in der isolierten Fixture-Suite über einen echten Stop-/Restart-Zyklus bewiesen.
@@ -53,7 +53,7 @@ SearXNG ist über nginx unter `/searxng` erreichbar, das auf eine lokale, per `u
 
 ## OpenWebUI
 
-Der Agent Pack ist `1.9.0`, der Visual Pack `2.0.5`.
+Der Agent Pack ist `1.10.0`, der Visual Pack `2.0.5`.
 
 Aktuelle Policy der verwalteten Profile:
 
@@ -67,7 +67,7 @@ Bilder bleiben sichtbarer Chatinhalt. MP4 bleibt nach Reload genau ein persisten
 
 ## MCP Runtime und Local Control
 
-MCP Runtime `0.1.0` ist der primäre Terminal- und Host-Control-Backendpfad für MCP-fähige KI-Stack-Profile. Er läuft lokal auf `127.0.0.1:8021` über OpenWebUIs MCP-Tool-Server-Mechanismus.
+MCP Runtime `0.3.0` ist der primäre Terminal- und Host-Control-Backendpfad für MCP-fähige KI-Stack-Profile. Er läuft lokal auf `127.0.0.1:8021` über OpenWebUIs MCP-Tool-Server-Mechanismus.
 
 Er stellt die verwaltete Werkzeugoberfläche für Command-Ausführung, Prozesssteuerung, Filesystem-Operationen, Suche und Dateianzeige bereit. KI-Stack 2.16 baut Local Control auf genau dieser Runtime auf, statt einen weiteren Windows-Control-Dienst einzuführen.
 
@@ -79,6 +79,8 @@ Im Betrieb bedeutet das:
 - es gibt keinen zweiten Local-Control-Port, keine zweite Runtime und kein zusätzliches Credential.
 
 Der MCP Runtime wird vom Complete Installer installiert und reconciled. Seit 2.18 umfasst der zentrale Start (`Start-KIStack.cmd`) auch MCP Runtime: Er wird vor OpenWebUI gestartet und über den vorhandenen MCP-Health-Vertrag geprüft; schlägt das fehl, startet OpenWebUI nicht. Der zentrale Stop stoppt OpenWebUI zuerst, MCP Runtime zuletzt. Ein Zielsystem ohne installierten MCP Runtime ist davon unberührt.
+
+Direkte Lifecycle-Aktionen (`tools\mcp-runtime\current\Invoke-KIStackMcpRuntime.ps1 -Action ...`), Stand 2.20: `Status` ist günstig (PID, Prozessidentität, Listener; kein MCP-Handshake); `Health` führt den echten MCP-Check `initialize` + `list_tools` einschließlich der erwarteten Tool-Oberfläche aus; `Start` wartet auf den Listener und führt genau einen Healthcheck aus; `Stop` stoppt nur den verifizierten Prozess und benötigt keinen Healthcheck. Die `ui_*`-Tools von Desktop Control und `ui_execute_workflow` (mehrere `ui_*`-Schritte in einem Aufruf) laufen auf derselben Runtime; ein Wechsel des Chatmodells erfordert für keine der beiden einen Rebuild.
 
 ## Native Memory
 
@@ -228,7 +230,7 @@ Eine erstmalige WSL2-Aktivierung auf einer wirklich leeren Maschine kann einen W
 - **SearXNG scheint nicht erreichbar**: in der WSL-Debian-Instanz `systemctl status ki-stack-searxng uwsgi nginx valkey-server` prüfen; dass entweder `ki-stack-searxng` oder `uwsgi` aktiv und auf Port 8888 gesund ist, ist ein gültiger, erwarteter Zustand.
 - **Ein OpenWebUI-API-abhängiger Schritt meldet einen Credential-bezogenen Pending-/Blocked-Zustand**: `Test-KIStackOpenWebUICredential.ps1` ausführen. Existiert kein gültiges Credential, dieses mit `Initialize-KIStackOpenWebUICredential.ps1` bootstrappen; nicht auf einen separat gepflegten temporären API-Key zurückfallen.
 
-Die letzte vollständige, erfolgreiche, reale Greenfield-Installation auf einem leeren Zielsystem wurde mit Complete Installer 2.4.0 verifiziert. Die späteren Releases bis 2.19.0 ergänzen Regression-, Paket-, Komponenten-, Upgrade-/Reconcile- und Real-Target-Nachweise, behaupten jedoch keinen neueren vollständigen Windows-Greenfield-Lauf auf einem leeren Zielsystem.
+Die letzte vollständige, erfolgreiche, reale Greenfield-Installation auf einem leeren Zielsystem wurde mit Complete Installer 2.4.0 verifiziert. Die späteren Releases bis 2.20.0 ergänzen Regression-, Paket-, Komponenten-, Upgrade-/Reconcile- und Real-Target-Nachweise, behaupten jedoch keinen neueren vollständigen Windows-Greenfield-Lauf auf einem leeren Zielsystem.
 
 ## Bekannte offene Punkte
 
