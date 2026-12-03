@@ -57,6 +57,20 @@ itself) and the entire never-exposed surface (`send_input`, `send_keys`, `global
 `mouse_click_coordinate`, `drag`, `touch`, `pen`, `raw_winapp`, ...) have **no** corresponding
 tool at all -- not merely policy-blocked, structurally absent from `ki_desktop_control_tools.py`.
 
+### 2.20 Phase 1: `ui_execute_workflow`
+
+One additional tool on the same instance (`tools/mcp-runtime/current/Scripts/ki_ui_workflow.py`,
+tests in `test_ki_ui_workflow.py`): a deterministic local runner that executes a short list of the
+ten operations above sequentially within one MCP tool call (`Step -> check success -> retry if
+allowed -> next`). It is not an agent and adds no MCP server, port, credential or process. Every
+step calls the same `run_desktop_control_operation` transport, so this component's policy, secret
+guard, target contract, audit and postcondition verification stay authoritative and unchanged; no
+orchestration logic lives in `DesktopControl.psm1`. The allowed operation list is explicit and
+fail-closed (a workflow with any other operation is rejected before any step runs). A
+`success:false` step is retried at most once (two attempts); if it still fails, or the transport
+raises, the workflow stops and later steps are not executed. No window/element cache in this
+phase: every step resolves its target fresh.
+
 ## Contract the integration honours
 
 - **No new MCP server, port, or credential.** The runtime stays `server:mcp:ki-stack-mcp-runtime`

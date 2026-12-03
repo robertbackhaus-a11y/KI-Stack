@@ -151,7 +151,7 @@ function Get-KIMcpRuntimeInstallPaths {
 
 $script:KIMcpRuntimeRequiredDeployedFiles = @(
     'VERSION', 'MANIFEST.json', 'SHA256SUMS.txt', 'Invoke-KIStackMcpRuntime.ps1', 'McpRuntime.psm1',
-    'Config/mcp-runtime.config.json', 'Scripts/mcp_launcher.py', 'Scripts/ki_desktop_control_tools.py',
+    'Config/mcp-runtime.config.json', 'Scripts/mcp_launcher.py', 'Scripts/ki_desktop_control_tools.py', 'Scripts/ki_ui_workflow.py',
     'Vendor/KIStackOpenWebUICredential.psm1', 'Vendor/KIStackPathContext.psm1'
 )
 
@@ -380,8 +380,9 @@ function Get-KIMcpRuntimeStartArguments {
 
 function Get-KIMcpRuntimeExpectedUiTools {
     # Single source of truth for the PowerShell-side tool-surface check -- mirrors
-    # Scripts/ki_desktop_control_tools.py's own UI_TOOL_TO_OPERATION keys exactly (2.19 Phase 1).
-    @('ui_list_windows', 'ui_inspect_window', 'ui_find_element', 'ui_get_properties', 'ui_get_value', 'ui_screenshot', 'ui_wait_for', 'ui_set_value', 'ui_invoke', 'ui_focus')
+    # Scripts/ki_desktop_control_tools.py's own UI_TOOL_TO_OPERATION keys exactly (2.19 Phase 1),
+    # plus Scripts/ki_ui_workflow.py's ui_execute_workflow on the same instance (2.20 Phase 1).
+    @('ui_list_windows', 'ui_inspect_window', 'ui_find_element', 'ui_get_properties', 'ui_get_value', 'ui_screenshot', 'ui_wait_for', 'ui_set_value', 'ui_invoke', 'ui_focus', 'ui_execute_workflow')
 }
 
 function Get-KIMcpRuntimeForbiddenUiTools {

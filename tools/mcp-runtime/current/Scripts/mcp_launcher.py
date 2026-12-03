@@ -55,6 +55,7 @@ from fastmcp.server.providers.openapi import OpenAPIProvider
 from open_terminal.main import app  # import after cwd/env are set, matching the `open-terminal mcp` CLI's own order
 
 from ki_desktop_control_tools import register_ui_tools  # sibling module in this same Scripts/ dir
+from ki_ui_workflow import register_workflow_tool  # 2.20 Phase 1: ui_execute_workflow, same instance
 
 client = httpx2.AsyncClient(
     transport=httpx2.ASGITransport(app=app),
@@ -65,5 +66,6 @@ client = httpx2.AsyncClient(
 provider = OpenAPIProvider(openapi_spec=app.openapi(), client=client)
 mcp_server = FastMCP(name="KI-Stack MCP Runtime (Open Terminal)", providers=[provider])
 register_ui_tools(mcp_server, target_root)
+register_workflow_tool(mcp_server, target_root)
 
 mcp_server.run(transport="streamable-http", host=host, port=port)

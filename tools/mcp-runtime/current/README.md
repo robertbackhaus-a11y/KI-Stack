@@ -105,6 +105,21 @@ Fehlt der Dispatcher, schlägt jeder `ui_*`-Aufruf einzeln mit einem strukturier
 fehl; ein bereits vom Dispatcher selbst gemeldetes `success:false` (z. B.
 `SecretContextBlocked`, `PostconditionNotProven`, `ResolverError`) wird unverändert durchgereicht.
 
+## `ui_execute_workflow` (2.20 Phase 1)
+
+`Scripts/ki_ui_workflow.py` registriert auf DERSELBEN `FastMCP`-Instanz ein elftes Tool,
+`ui_execute_workflow`: deterministische, lokale Sequenzausführung mehrerer der zehn oben genannten
+Operationen in einem MCP-Toolcall (`{workflowId, steps:[{id, operation, request}], maxRetriesPerStep}`).
+Kein neuer Agent, kein zweiter MCP-Server/Port/Credential/Prozess. Jeder Step läuft über denselben
+Transport (`run_desktop_control_operation`) und damit über die unveränderte Desktop-Control-Policy.
+Erlaubte Operationen sind explizit gelistet (fail-closed, Ablehnung vor dem ersten Step). Ein Step
+mit `success:false` wird höchstens einmal wiederholt (`maxRetriesPerStep` 0–1, Default 1, pro Step
+überschreibbar via `maxRetries`); scheitert er erneut oder tritt ein Transportfehler auf, stoppt der
+Workflow, Folge-Steps laufen nicht, `failedStep` wird gesetzt. Antwort kompakt (pro Step Status,
+Versuche, Dauer, kurzer Fehlerausschnitt; `result` nur mit `returnResult:true`). Kein Window-/
+Element-Cache in dieser Phase: jeder Step löst Fenster und Element frisch auf. Tests:
+`Scripts/test_ki_ui_workflow.py`.
+
 ## Bekannte Grenzen (Phase 1, dokumentiert, nicht blockierend)
 
 - Working-Directory-Persistenz über getrennte `run_command`-Aufrufe: nicht unterstützt (Baseline-

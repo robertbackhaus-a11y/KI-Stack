@@ -54,7 +54,7 @@ try {
 
     # 4a-4c. Desktop-Control ui_* Tool-Oberflaeche (2.19 Phase 1) -- aus demselben list_tools-Roundtrip
     Add-KIMcpRuntimeCheck 'Open-Terminal-Basistools weiterhin vorhanden' ([bool]$health.openTerminalToolsPresent) ("missing=" + ($health.missingOpenTerminalTools -join ','))
-    Add-KIMcpRuntimeCheck 'Alle 10 ui_* Tools vorhanden' ([bool]$health.uiToolsPresent) ("missing=" + ($health.missingUiTools -join ','))
+    Add-KIMcpRuntimeCheck 'Alle ui_* Tools vorhanden (10 + ui_execute_workflow)' ([bool]$health.uiToolsPresent) ("missing=" + ($health.missingUiTools -join ','))
     Add-KIMcpRuntimeCheck 'Keine verbotenen UI-Tools exponiert' ([bool]$health.forbiddenUiToolsAbsent) ("present=" + ($health.presentForbiddenUiTools -join ','))
 
     # 5-11: run_command / Exitcode / write_file / read_file / Prozess starten / get_process_status / kill_process
