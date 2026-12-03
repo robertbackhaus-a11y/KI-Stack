@@ -1,9 +1,12 @@
 [CmdletBinding()]
-param([int]$TimeoutSeconds = 5)
+param([int]$TimeoutSeconds = 5,[string]$TargetRoot=$PSScriptRoot,[switch]$AsJson)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if($PSVersionTable.PSEdition -ne 'Core' -or $PSVersionTable.PSVersion.Major -lt 7){throw 'PowerShell 7 ist erforderlich; Windows PowerShell wird nicht unterstützt.'}
+# 2.21: -AsJson schreibt statt der Write-Host-Darstellung genau ein JSON-Objekt auf stdout (gleiche
+# Checks, gleicher Gesamtstatus, gleicher Exitcode). Kein Fortschrittsbalken im JSON-Modus.
+if($AsJson){$ProgressPreference='SilentlyContinue'}
 
 function New-StatusResult {
     param([string]$Name,[string]$Status,[string]$Detail)
@@ -33,7 +36,17 @@ $results.Add((Test-HttpStatus 'OpenWebUI' 'http://127.0.0.1:8080/api/config' {pa
 $results.Add((Test-HttpStatus 'SearXNG HTML' 'http://localhost/searxng/' $null))
 $results.Add((Test-HttpStatus 'SearXNG JSON-Suche' 'http://localhost/searxng/search?q=ki-stack&format=json' {param($c);try{$j=$c|ConvertFrom-Json;return $null-ne$j.results}catch{return $false}}))
 $results.Add((Test-HttpStatus 'ComfyUI Health' 'http://127.0.0.1:8188/system_stats' {param($c);try{$null=$c|ConvertFrom-Json;return $true}catch{return $false}}))
-$targetRoot=$PSScriptRoot
+# TargetRoot: Install-KICompleteCentralStarters stellt dieses Skript direkt unter <TargetRoot>\ bereit,
+# dort ist $PSScriptRoot der Root (gleiche Konvention wie Stop-KIStack-Managed.ps1/Update-KIStack-*.ps1,
+# explizites -TargetRoot gewinnt). Nur die Paketkopie unter <TargetRoot>\installer\complete\Lifecycle
+# liegt drei Ebenen tiefer; für genau diese bekannte Installationsstruktur wird der Root abgeleitet.
+if(-not$PSBoundParameters.ContainsKey('TargetRoot')){
+    $lifecycleParent=Split-Path -Parent $PSScriptRoot
+    if((Split-Path -Leaf $PSScriptRoot)-eq'Lifecycle'-and(Split-Path -Leaf $lifecycleParent)-eq'complete'-and(Split-Path -Leaf (Split-Path -Parent $lifecycleParent))-eq'installer'){
+        $TargetRoot=Split-Path -Parent (Split-Path -Parent $lifecycleParent)
+    }
+}
+$targetRoot=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($TargetRoot))
 $codexMarker=Join-Path $targetRoot 'modules/codex-local/installation.json'
 $ragMarker=Join-Path $targetRoot 'modules/rag/installation.json'
 # 2.13.0-Consolidation-Workstream, Nebenfund C (real, already-flagged, now fixed): Codex Local
@@ -212,6 +225,96 @@ $running=@($results|Where-Object Status -eq 'Läuft').Count
 $errors=@($results|Where-Object Status -eq 'Fehler').Count
 $stopped=@($results|Where-Object Status -eq 'Gestoppt').Count
 if($errors){$overall='Fehler';$exitCode=2}elseif($running-eq0){$overall='Gestoppt';$exitCode=1}elseif($stopped){$overall='Teilweise gestartet';$exitCode=1}else{$overall='Läuft';$exitCode=0}
+
+if($AsJson){
+    # Maschinenlesbare Ausgabe (2.21). Nur lokale, bereits vorhandene Quellen; keine zusätzlichen
+    # Health-/Prozess-/Netzwerkprüfungen, keine Secrets. Fehlende oder unlesbare Werte sind $null.
+    function Read-StatusJsonFile([string]$Path){if(-not(Test-Path -LiteralPath $Path -PathType Leaf)){return $null};try{Get-Content -LiteralPath $Path -Raw|ConvertFrom-Json}catch{$null}}
+    function Read-StatusTextFile([string]$Path){if(-not(Test-Path -LiteralPath $Path -PathType Leaf)){return $null};try{$text=(Get-Content -LiteralPath $Path -Raw).Trim();if($text){$text}else{$null}}catch{$null}}
+    function Get-StatusProperty([object]$Object,[string]$Name){if($null-eq$Object){return $null};$property=$Object.PSObject.Properties[$Name];if($null-eq$property){return $null};$property.Value}
+    function ConvertTo-StatusTimestamp([object]$Value){if($null-eq$Value){return $null};if($Value-is[DateTime]){return $Value.ToUniversalTime().ToString('o')};[string]$Value}
+    function Get-StatusPackageVersion([string]$RelativeRoot){
+        # Desktop Control / WinApp: nur Marker + VERSION (dieselben Dateien, die Install-KI* schreibt
+        # und COMPONENTS.json als Probe nennt). Version nur, wenn lokal eindeutig.
+        $root=Join-Path $targetRoot $RelativeRoot
+        $marker=Read-StatusJsonFile (Join-Path $root 'installation.json')
+        $stamp=Read-StatusTextFile (Join-Path $root 'VERSION')
+        $markerVersion=[string](Get-StatusProperty $marker 'version')
+        $version=if($stamp-and$markerVersion-and$stamp-ne$markerVersion){$null}elseif($stamp){$stamp}elseif($markerVersion){$markerVersion}else{$null}
+        [ordered]@{installed=(Test-Path -LiteralPath (Join-Path $root 'installation.json') -PathType Leaf);version=$version}
+    }
+    function Get-StatusDirectoryInfo([string]$RelativePath,[string]$Filter,[switch]$Directories){
+        $path=Join-Path $targetRoot $RelativePath
+        $info=[ordered]@{path=$path;exists=(Test-Path -LiteralPath $path -PathType Container)}
+        if($Filter){
+            $entries=@(if(-not$info.exists){}elseif($Directories){Get-ChildItem -LiteralPath $path -Directory -ErrorAction SilentlyContinue}else{Get-ChildItem -LiteralPath $path -File -Filter $Filter -ErrorAction SilentlyContinue})
+            $info.count=$entries.Count
+            $info.latest=if($entries.Count){[string](@($entries|Sort-Object Name -Descending)[0].Name)}else{$null}
+        }
+        $info
+    }
+
+    $componentVersions=[ordered]@{}
+    $contract=Read-StatusJsonFile (Join-Path $targetRoot 'installer/complete/Contracts/COMPONENTS.json')
+    $recordedState=Get-StatusProperty (Read-StatusJsonFile (Join-Path $targetRoot 'state/complete-installer/components.json')) 'components'
+    foreach($component in @(Get-StatusProperty $contract 'components')){
+        $id=[string](Get-StatusProperty $component 'id');if(-not$id){continue}
+        $installed=$null
+        $probe=Get-StatusProperty $component 'probe'
+        if($null-ne$probe-and(Get-StatusProperty $probe 'path')){
+            $probePath=Join-Path $targetRoot ([string]$probe.path)
+            if([string](Get-StatusProperty $probe 'type')-eq'text'){$installed=Read-StatusTextFile $probePath}
+            elseif([string](Get-StatusProperty $probe 'type')-eq'json'){$probeMarker=Read-StatusJsonFile $probePath;foreach($field in @(Get-StatusProperty $probe 'fields')){$value=Get-StatusProperty $probeMarker ([string]$field);if($value){$installed=[string]$value;break}}}
+        }
+        $recorded=Get-StatusProperty $recordedState $id
+        $componentVersions[$id]=[ordered]@{recorded=if($null-ne$recorded){[string]$recorded}else{$null};installed=$installed}
+    }
+    if($null-ne$recordedState){foreach($property in $recordedState.PSObject.Properties){if(-not$componentVersions.Contains($property.Name)){$componentVersions[$property.Name]=[ordered]@{recorded=[string]$property.Value;installed=$null}}}}
+
+    $lastTransaction=$null
+    $newest=$null
+    foreach($directory in @(Get-ChildItem -LiteralPath (Join-Path $targetRoot 'state/complete-installer/transactions') -Directory -ErrorAction SilentlyContinue)){
+        $transactionPath=Join-Path $directory.FullName 'transaction.json'
+        $transaction=Read-StatusJsonFile $transactionPath
+        if($null-eq$transaction){continue}
+        $created=Get-StatusProperty $transaction 'createdAtUtc'
+        $sortKey=try{if($created-is[DateTime]){[DateTimeOffset]$created.ToUniversalTime()}else{[DateTimeOffset]::Parse([string]$created,[Globalization.CultureInfo]::InvariantCulture)}}catch{[DateTimeOffset](Get-Item -LiteralPath $transactionPath).LastWriteTimeUtc}
+        if($null-eq$newest-or$sortKey-gt$newest.sortKey-or($sortKey-eq$newest.sortKey-and[string]::CompareOrdinal($directory.Name,$newest.name)-gt0)){$newest=@{sortKey=$sortKey;name=$directory.Name;transaction=$transaction;created=$created}}
+    }
+    if($null-ne$newest){
+        $tx=$newest.transaction
+        $transactionId=Get-StatusProperty $tx 'transactionId'
+        $lastTransaction=[ordered]@{
+            transactionId=if($transactionId){[string]$transactionId}else{[string]$newest.name}
+            status=Get-StatusProperty $tx 'status'
+            mode=Get-StatusProperty $tx 'mode'
+            createdAtUtc=ConvertTo-StatusTimestamp $newest.created
+            failedSteps=@(@(Get-StatusProperty $tx 'steps')|Where-Object{$null-ne$_-and[string](Get-StatusProperty $_ 'status')-eq'Failed'}|ForEach-Object{[string](Get-StatusProperty $_ 'id')})
+        }
+    }
+
+    $report=[ordered]@{
+        schemaVersion='1.0'
+        generatedAtUtc=[DateTime]::UtcNow.ToString('o')
+        targetRoot=$targetRoot
+        overall=$overall
+        exitCode=$exitCode
+        checks=@($results|ForEach-Object{[ordered]@{name=[string]$_.Name;status=[string]$_.Status;detail=if($null-ne$_.Detail){[string]$_.Detail}else{$null}}})
+        versions=[ordered]@{completeInstaller=Read-StatusTextFile (Join-Path $targetRoot 'installer/complete/VERSION');components=$componentVersions}
+        desktopControl=Get-StatusPackageVersion 'tools/desktop-control'
+        winApp=Get-StatusPackageVersion 'tools/winapp'
+        lastTransaction=$lastTransaction
+        paths=[ordered]@{
+            completeInstallerLogs=Get-StatusDirectoryInfo 'logs/complete-installer'
+            backupRoot=Get-StatusDirectoryInfo 'backups'
+            completeInstallerBackups=Get-StatusDirectoryInfo 'backups/complete-installer' '*' -Directories
+            openWebUIDatabaseBackups=Get-StatusDirectoryInfo 'backups/openwebui-database' 'webui-db-backup-*.sqlite3'
+        }
+    }
+    # Nicht-ASCII (Umlaute der bestehenden Statuswerte) als \u-Escapes: unabhängig von der Konsolen-Codepage.
+    Write-Output ($report|ConvertTo-Json -Depth 10 -EscapeHandling EscapeNonAscii)
+    exit $exitCode
+}
 
 Write-Host ''
 Write-Host 'KI-Stack Status' -ForegroundColor Cyan
