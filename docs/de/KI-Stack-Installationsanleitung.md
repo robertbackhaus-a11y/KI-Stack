@@ -57,7 +57,7 @@ SearXNGs lokaler Suchendpunkt wird über `uwsgi` hinter einem `nginx`-Reverse-Pr
 
 ## Modellrollen
 
-- Heretic ist das einzige Chat-LLM.
+- Heretic ist das vom Installer bereitgestellte Standard-Chat-LLM; der Betreiber kann ein anderes Modell wählen.
 - Nomic wird ausschließlich für Embeddings verwendet.
 - `Qwen3-4b-Z-Image-Engineer-V4-Q8_0.gguf` wird ausschließlich durch Z-Image verwendet.
 - Aktive visuelle Workflows sind ausschließlich Z-Image Turbo und WAN2.2 T2V 14B mit beiden LightX2V-4-Step-LoRAs.

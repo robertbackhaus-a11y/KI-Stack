@@ -96,6 +96,21 @@ $checks = [ordered]@{}
     $checks.connectionFailureNeverMisreadAs404 = [ordered]@{ threw = ($null -ne $thrownE) }
     if ($checks.connectionFailureNeverMisreadAs404.Values -contains $false) { $fail.Add('connectionFailureNeverMisreadAs404 failed: expected a thrown connection error, got none') }
 
+    # === F: Modellunabhaengigkeit (Phase 4) -- produktive MCP-Runtime-Quellen enthalten keine
+    #        konkrete Modell-ID und keine Modellfamilien-Sonderpfade; das Live-Gate nimmt das
+    #        Basismodell als Parameter statt als Literal. ===========================================
+    $runtimeSources = @('McpRuntime.psm1','Invoke-KIStackMcpRuntime.ps1','Config/mcp-runtime.config.json','Scripts/mcp_launcher.py','Scripts/ki_ui_workflow.py','Scripts/ki_desktop_control_tools.py')
+    $modelHits = @(foreach ($relative in $runtimeSources) {
+        $sourceText = Get-Content -LiteralPath (Join-Path $PackageRoot $relative) -Raw
+        if ($sourceText -match '(?i)qwen|heretic|llama|mistral|gemma|deepseek') { $relative }
+    })
+    $gateText = Get-Content -LiteralPath (Join-Path $PackageRoot 'Test-KIStackMcpRuntime.ps1') -Raw
+    $checks.runtimeModelIndependent = [ordered]@{
+        noModelIdsInRuntimeSources = ($modelHits.Count -eq 0)
+        gateBaseModelIsParameter = ($gateText.Contains('base_model_id = $BaseModelId') -and $gateText.Contains('[string]$BaseModelId'))
+    }
+    if ($checks.runtimeModelIndependent.Values -contains $false) { $fail.Add('runtimeModelIndependent failed: ' + ($modelHits -join ', ')) }
+
 $passed = $fail.Count -eq 0
 [pscustomobject]@{ passed = $passed; checks = $checks; failures = @($fail) } | ConvertTo-Json -Depth 12
 if (-not $passed) { throw 'MCP-Runtime-ValidationGate-Profile-Idempotency-Regression fehlgeschlagen.' }

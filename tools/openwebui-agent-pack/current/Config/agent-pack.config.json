@@ -4,6 +4,7 @@
   "openWebUIVersion": "0.11.0",
   "endpoint": "http://127.0.0.1:8080",
   "baseModelId": null,
+  "defaultBaseModelId": "qwen3.6-27b-uncensored-heretic-v2-native-mtp-preserved",
   "managedModelIds": [
     "ki-stack-it-technik",
     "ki-stack-allgemein",

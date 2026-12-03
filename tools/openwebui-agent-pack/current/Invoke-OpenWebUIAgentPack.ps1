@@ -22,9 +22,9 @@ if ($Action -eq 'DryRun') {
         powerShellVersion = $runtimePowerShellVersion
         action = 'DryRun'
         endpoint = $Endpoint
-        baseModelResolution = if ([string]::IsNullOrWhiteSpace($BaseModelId)) { 'runtime-required-when-not-unique' } else { 'explicit-runtime-parameter' }
+        baseModelResolution = if ([string]::IsNullOrWhiteSpace($BaseModelId)) { 'config-baseModelId, else unique offered model, else config-defaultBaseModelId' } else { 'explicit-runtime-parameter' }
         managedIds = @($definitions.id)
-        plannedOperations = @('read offered models','resolve exact base model','backup affected IDs and LM Studio connection model filter','create or update affected IDs','restrict LM Studio chat models to Heretic','API readback')
+        plannedOperations = @('read offered models','resolve exact base model','backup affected IDs and LM Studio connection model filter','create or update affected IDs','restrict LM Studio chat models to the resolved base model','API readback')
         mutatesTarget = $false
     } | ConvertTo-Json -Depth 10
     return

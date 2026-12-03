@@ -93,7 +93,15 @@ if (@($agentZip).Count -eq 1) {
         $entry = $archive.Entries | Where-Object FullName -eq 'OpenWebUIAgentPack.psm1' | Select-Object -First 1
         $reader = [IO.StreamReader]::new($entry.Open())
         try { $text = $reader.ReadToEnd() } finally { $reader.Dispose() }
-        if (-not $text.Contains("[string]`$_.id -eq 'qwen3.6-27b-uncensored-heretic-v2-native-mtp-preserved'")) { $fail.Add('Heretic-only agent binding') }
+        # Modellagnostische Agent-Auswahl: keine Modell-ID im Modul; der Installer-Default kommt
+        # aus der Agent-Pack-Config und muss dem provisionierten Chatmodell entsprechen.
+        if ($text -match '(?i)qwen|heretic') { $fail.Add('Agent model selection must be model-agnostic') }
+        $configEntry = $archive.Entries | Where-Object FullName -eq 'Config/agent-pack.config.json' | Select-Object -First 1
+        if ($null -eq $configEntry) { $fail.Add('Agent default base model config') } else {
+            $configReader = [IO.StreamReader]::new($configEntry.Open())
+            try { $agentConfig = $configReader.ReadToEnd() | ConvertFrom-Json } finally { $configReader.Dispose() }
+            if ([string]$agentConfig.defaultBaseModelId -ne [string]$payloads.modelPolicy.chatModels[0]) { $fail.Add('Agent default base model must match provisioned chat model') }
+        }
         foreach($visualContract in @('ki_stack_generate_image','ki_stack_generate_video','2.0.5')){
             if(-not$text.Contains($visualContract)){$fail.Add("Agent visual-tool contract: $visualContract")}
         }

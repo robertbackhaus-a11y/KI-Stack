@@ -24,7 +24,7 @@ no new KI-Stack store, no new MCP server, no new runtime.
   for chats, users, and every other Open WebUI record. No new database, no new file, no new schema
   introduced by KI-Stack.
 - **No new KI-Stack store.** No MCP memory server. No ChromaDB involvement.
-- **Execution**: the real local model (currently `qwen3.6-27b-uncensored-heretic-v2-native-mtp-preserved`,
+- **Execution**: the operator-chosen local base model (verified with the installer default `qwen3.6-27b-uncensored-heretic-v2-native-mtp-preserved`,
   served by LM Studio) performs the actual tool calls via Open WebUI's native function-calling path —
   verified real, end to end, in 2.17 Phase 0 and re-confirmed in this phase's acceptance test.
 

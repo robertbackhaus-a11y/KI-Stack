@@ -34,7 +34,16 @@ Referenz- und Mindestversion von ComfyUI für reproduzierbare Neuinstallationen 
 
 OpenWebUI Agent Pack `1.9.0` verwaltet `ki-stack-it-technik`, `ki-stack-allgemein` und `ki-stack-research`. MCP-fähige Produktionsprofile verwenden den MCP Runtime dort, wo Terminal-/Host-Control erlaubt ist. `ki-stack-research` besitzt bewusst keine MCP-Terminalbindung und kombiniert dynamisch gebundenes lokales RAG-Knowledge, SearXNG-Websuche und den isolierten Pyodide-Code-Interpreter. Natives OpenWebUI-Memory ist für `ki-stack-it-technik` und `ki-stack-allgemein` aktiviert und für `ki-stack-research` deaktiviert; der Ballistics Pack hält Memory für `ki-stack-18bravo` deaktiviert. Reconcile erhält zulässige live/UI-gepflegte Metadaten sowie KI-Stack-MCP-Bindungen, statt sie stillschweigend zu entfernen. RAG `0.4.0` stellt globale und isolierte projektbezogene Knowledge-Collections bereit.
 
-Heretic ist das einzige auswählbare Chat-LLM. Nomic dient ausschließlich Embeddings. Z-Image verwendet nur `Qwen3-4b-Z-Image-Engineer-V4-Q8_0.gguf`. Die visuelle Ausführung ist auf Z-Image Turbo und WAN2.2 T2V 14B mit beiden High-/Low-LightX2V-4-Step-LoRAs begrenzt.
+Heretic ist das vom Installer bereitgestellte Standard-Chat-LLM, keine Pflicht. Nomic dient ausschließlich Embeddings. Z-Image verwendet nur `Qwen3-4b-Z-Image-Engineer-V4-Q8_0.gguf`. Die visuelle Ausführung ist auf Z-Image Turbo und WAN2.2 T2V 14B mit beiden High-/Low-LightX2V-4-Step-LoRAs begrenzt.
+
+### Modellwahl (providerunabhängig)
+
+- Der Stack ist modellagnostisch: Der Betreiber wählt Provider und Chatmodell. Weder Heretic noch ein anderes bestimmtes Modell (z. B. ein Qwen3.8-27B) ist Pflicht, und kein Codepfad verzweigt nach Modellfamilie.
+- Provider-Vertrag: eine OpenAI-kompatible Chat-API. Standard-Provider ist LM Studio unter `http://127.0.0.1:1234/v1`; jeder lokale Provider ist austauschbar, solange er denselben API-Vertrag bedient und OpenWebUI seine Modelle anbietet.
+- Modellauswahl-Vertrag (Agent Pack): Laufzeitparameter `-BaseModelId`, sonst `baseModelId` in `Config/agent-pack.config.json` (Standard `null`), sonst das einzige angebotene verwendbare Modell, sonst `defaultBaseModelId` (Installer-Default), falls angeboten. Jede syntaktisch gültige angebotene ID wird akzeptiert; Arena-, Embedding- und Workspace-Profilmodelle werden nie verwendet. Ohne eindeutiges Ergebnis bricht der Lauf mit der Liste der angebotenen IDs ab. Alle drei Agent-Profile erben das gewählte Modell.
+- Natives Tool Calling (`function_calling = native`) ist für MCP Runtime, Desktop Control, Visual Pack und die Research-Werkzeuge erforderlich; ein Modell ohne Tool Calling kann chatten, diese Funktionen aber nicht nutzen.
+- Ein Modellwechsel erfordert keinen Rebuild von MCP Runtime oder Desktop Control: MCP Runtime enthält keine Modell-ID. Nur das Agent Pack wird mit dem neuen Basismodell erneut ausgeführt (vorher das neue Modell an der LM-Studio-Verbindung in OpenWebUI zulassen, weil das Paket diese Verbindung auf das gewählte Modell begrenzt).
+- Modulspezifische Modelleinstellungen bleiben modulgebunden und konfigurierbar, z. B. `chatModel` von Codex Local in `codex-local.config.json`.
 
 
 ## Modellbeschaffung

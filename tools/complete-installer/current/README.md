@@ -28,7 +28,7 @@ Memory policy in the current package:
 The 2.17 database-protection contract includes online `webui.db` backup using SQLite `VACUUM INTO`, integrity validation, controlled restore tooling, pre-restore safety backup, WAL/SHM handling, and post-restore health verification.
 
 Validation claims remain scope-specific. The last complete physical empty-target Windows Greenfield installation was performed with 2.4.0. Later releases through 2.19.0 add repository regression, deterministic package, component, upgrade/reconcile, and real-target acceptance evidence without claiming a newer complete Greenfield run.
-- Heretic is the only chat LLM.
+- Heretic is the installer-provisioned default chat LLM; the operator may choose another model.
 - Nomic is embedding-only.
 - Z-Image uses only `Qwen3-4b-Z-Image-Engineer-V4-Q8_0.gguf`.
 - Active visual workflows are Z-Image Turbo and WAN2.2 T2V 14B with both LightX2V four-step LoRAs.

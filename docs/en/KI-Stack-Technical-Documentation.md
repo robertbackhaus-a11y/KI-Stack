@@ -34,7 +34,16 @@ ComfyUI's reference and minimum supported version for reproducible Greenfield in
 
 OpenWebUI Agent Pack `1.9.0` manages `ki-stack-it-technik`, `ki-stack-allgemein`, and `ki-stack-research`. MCP-enabled production profiles use MCP Runtime where terminal/host control is permitted. `ki-stack-research` deliberately has no MCP terminal binding and combines dynamically-bound local RAG Knowledge, SearXNG web search, and isolated Pyodide Code Interpreter. Native Open WebUI Memory is enabled for `ki-stack-it-technik` and `ki-stack-allgemein`, disabled for `ki-stack-research`; the Ballistics Pack keeps Memory disabled for `ki-stack-18bravo`. Reconcile preserves permitted live/UI metadata and KI-Stack MCP bindings rather than silently removing them. RAG `0.4.0` provides global and isolated project-scoped Knowledge collections.
 
-Heretic is the only selectable chat LLM. Nomic is embedding-only. Z-Image uses only `Qwen3-4b-Z-Image-Engineer-V4-Q8_0.gguf`. Visual execution is limited to Z-Image Turbo and WAN2.2 T2V 14B with the high/low LightX2V four-step LoRAs.
+Heretic is the installer-provisioned default chat LLM, not a requirement. Nomic is embedding-only. Z-Image uses only `Qwen3-4b-Z-Image-Engineer-V4-Q8_0.gguf`. Visual execution is limited to Z-Image Turbo and WAN2.2 T2V 14B with the high/low LightX2V four-step LoRAs.
+
+### Model selection (provider-agnostic)
+
+- The stack is model-agnostic: the operator chooses provider and chat model. Neither Heretic nor any other specific model (for example a Qwen3.8-27B) is mandatory, and no code path branches on a model family.
+- Provider contract: an OpenAI-compatible chat API. The default provider is LM Studio at `http://127.0.0.1:1234/v1`; any local provider is interchangeable as long as it serves the same API contract and Open WebUI offers its models.
+- Model selection contract (Agent Pack): `-BaseModelId` runtime parameter, else `baseModelId` in `Config/agent-pack.config.json` (default `null`), else the single offered usable model, else `defaultBaseModelId` (the installer default) if it is offered. Any syntactically valid offered ID is accepted; arena, embedding, and workspace-profile models are never used. Without an unambiguous result the run aborts and lists the offered IDs. All three agent profiles inherit the chosen model.
+- Native tool calling (`function_calling = native`) is required for MCP Runtime, Desktop Control, Visual Pack, and the research tools; a model without it can still chat but cannot use those features.
+- Changing the model needs no MCP Runtime or Desktop Control rebuild: MCP Runtime contains no model ID. Only the Agent Pack is re-run with the new base model (after allowing the new model on the LM Studio connection in Open WebUI, because the pack restricts that connection to the selected model).
+- Module-specific model settings remain module-owned and configurable, for example Codex Local's `chatModel` in `codex-local.config.json`.
 
 
 ## Model acquisition

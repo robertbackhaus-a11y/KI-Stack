@@ -5,14 +5,14 @@ Status: `StaticPendingValidation_TargetPending`. 1.9.0 fügt das dritte verwalte
 Reproduzierbares Paket für drei verwaltete OpenWebUI-Workspace-Modelle: `ki-stack-it-technik` (`KI & IT-Technik`), `ki-stack-allgemein` (`Allgemein`) und `ki-stack-research` (`KI-Stack Research`, siehe eigener Abschnitt unten). Greenfield-ReferenceVersion ist OpenWebUI `0.11.1`; `MinimumSupportedVersion` bleibt `0.11.0`, eine neuere unterstützte Installation wird nie automatisch heruntergestuft (`preserved`).
 
 Die LM-Studio-Verbindung wird über den realen OpenWebUI-Vertrag
-`OPENAI_API_CONFIGS.<index>.model_ids` auf Heretic begrenzt. Dadurch bleiben
-Nomic und fremde LM-Studio-Modelle aus dem Chat-Modellwähler ausgeschlossen.
+`OPENAI_API_CONFIGS.<index>.model_ids` auf das aufgelöste Basismodell begrenzt. Dadurch bleiben
+Nomic und alle anderen LM-Studio-Modelle aus dem Chat-Modellwähler ausgeschlossen.
 Der vorherige Verbindungsfilter wird ohne API-Schlüssel im Transaktionsbackup
 gesichert und beim Rollback wiederhergestellt.
 
 Das Paket verwendet ausschließlich die von der real installierten Version angebotene HTTP-API. Ein temporärer API-Key wird verdeckt als `SecureString` eingelesen und ausschließlich für den Bearer-Header im Arbeitsspeicher verwendet. Er wird nicht gespeichert oder protokolliert.
 
-`BaseModelId` ist ein Laufzeitparameter. Ohne Parameter wird nur dann automatisch gewählt, wenn exakt ein verwendbares Modell angeboten wird. Arena- und Embedding-Modelle werden nicht als Basismodell verwendet. Bei null oder mehreren Kandidaten bricht das Paket mit der Liste der angebotenen IDs ab.
+Das Paket ist modellagnostisch: Der Betreiber wählt das Basismodell, alle drei Profile erben es. Auswahlreihenfolge: Laufzeitparameter `BaseModelId` -> `baseModelId` in `Config/agent-pack.config.json` -> das einzige angebotene verwendbare Modell -> `defaultBaseModelId` (Installer-Default, nur wenn mehrere Modelle angeboten werden und er darunter ist). Eine explizite ID muss von OpenWebUI angeboten werden; jede syntaktisch gültige ID ist erlaubt, es gibt keine Modellfamilien-Sonderpfade. Arena- und Embedding-Modelle sowie Workspace-Profile werden nicht als Basismodell verwendet. Ohne eindeutige Auflösung bricht das Paket mit der Liste der angebotenen IDs ab. Voraussetzung ist natives Tool Calling des gewählten Modells (`function_calling = native`). Hinweis zum Modellwechsel: Nach einem Lauf zeigt die LM-Studio-Verbindung nur noch das bisherige Basismodell an; für einen Wechsel zuerst den Verbindungsfilter in OpenWebUI (Admin > Verbindungen) leeren oder um das neue Modell ergänzen, dann mit `-BaseModelId` erneut ausführen.
 
 Alle drei Profile verwenden `params.function_calling = native` und die eingebaute Pyodide-Code-Interpreter-Capability. `ki-stack-it-technik`/`ki-stack-allgemein` haben `knowledge=[]` (keine Knowledge-Bindung) und, sofern das registrierte Visual Pack 2.0.5 vorhanden ist, ausschließlich dessen OpenWebUI-kompatible interne Tool-IDs `ki_stack_generate_image`/`ki_stack_generate_video` gebunden. `ki-stack-research` bindet stattdessen dynamisch genau eine RAG-Knowledge-Collection und bewusst keine Extension-Tools (siehe unten). `execute_code` ist keine Workspace-Tool-ID. Das Profil `ki-stack-18bravo` (separates Paket `openwebui-ballistics-pack`) bleibt ohne Code Interpreter und ausschließlich an `ki_stack_ballistics_calculator` gebunden.
 

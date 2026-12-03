@@ -95,6 +95,43 @@ foreach ($contract in @('ki_stack_generate_image','ki_stack_generate_video','2.0
 # the module alone) -- this self-test is what actually catches VERSION/module drift, since
 # nothing else would notice if a future bump only touched one of the two.
 if (-not $moduleText.Contains("agentPackVersion = '$version'")) { $failures.Add('agentPackVersion-Literal stimmt nicht mit VERSION überein') }
-$report = [ordered]@{ version=$version; action='SelfTest'; passed=($failures.Count -eq 0); checks=26; failures=@($failures) }
+# Modellauswahl (2.20 Phase 4): modellagnostisch, Betreiberwahl, Installer-Default nur als
+# Fallback bei mehrdeutigem Angebot. Rein offline gegen Resolve-AgentPackBaseModel.
+function New-SelfTestModel([string]$Id,[string]$OwnedBy='openai',[string]$BaseOf='') {
+    $model = [pscustomobject]@{ id=$Id; object='model'; owned_by=$OwnedBy }
+    if ($BaseOf) { $model | Add-Member -NotePropertyName info -NotePropertyValue ([pscustomobject]@{ base_model_id=$BaseOf }) }
+    return $model
+}
+function Test-SelfTestThrows([scriptblock]$Block) { try { & $Block | Out-Null; return $false } catch { return $true } }
+$defaultId = [string]$config.defaultBaseModelId
+$noise = @((New-SelfTestModel 'arena-model' 'arena'),(New-SelfTestModel 'text-embedding-nomic-embed-text-v1.5'),(New-SelfTestModel 'ki-stack-allgemein' 'openai' 'some-base'))
+foreach ($anyId in @('llama-3.3-70b-instruct','mistralai/mistral-small-3.2','vendor/model@q4_k_m','gpt-oss-20b')) {
+    $offered = @($noise) + @((New-SelfTestModel $anyId),(New-SelfTestModel 'other-chat-model'))
+    if ([string](Resolve-AgentPackBaseModel -OfferedModels $offered -BaseModelId $anyId).id -cne $anyId) { $failures.Add("Modellwahl: explizite ID $anyId") }
+    if ([string](Resolve-AgentPackBaseModel -OfferedModels (@($noise) + @(New-SelfTestModel $anyId)) -BaseModelId '').id -cne $anyId) { $failures.Add("Modellwahl: einziges Angebot $anyId") }
+}
+$ambiguous = @($noise) + @((New-SelfTestModel 'model-a'),(New-SelfTestModel 'model-b'))
+if (-not (Test-SelfTestThrows { Resolve-AgentPackBaseModel -OfferedModels $ambiguous -BaseModelId '' })) { $failures.Add('Modellwahl: mehrdeutig ohne ID muss abbrechen') }
+if (-not (Test-SelfTestThrows { Resolve-AgentPackBaseModel -OfferedModels $ambiguous -BaseModelId '' -DefaultBaseModelId 'not-offered' })) { $failures.Add('Modellwahl: nicht angebotener Default muss abbrechen') }
+if (-not (Test-SelfTestThrows { Resolve-AgentPackBaseModel -OfferedModels $noise -BaseModelId '' })) { $failures.Add('Modellwahl: kein verwendbares Modell muss abbrechen') }
+if (-not (Test-SelfTestThrows { Resolve-AgentPackBaseModel -OfferedModels $ambiguous -BaseModelId 'not-offered' })) { $failures.Add('Modellwahl: nicht angebotene explizite ID muss abbrechen') }
+foreach ($excluded in @('arena-model','text-embedding-nomic-embed-text-v1.5','ki-stack-allgemein')) {
+    if (-not (Test-SelfTestThrows { Resolve-AgentPackBaseModel -OfferedModels $ambiguous -BaseModelId $excluded })) { $failures.Add("Modellwahl: $excluded darf kein Basismodell sein") }
+}
+if ([string](Resolve-AgentPackBaseModel -OfferedModels (@($ambiguous) + @(New-SelfTestModel $defaultId)) -BaseModelId '' -DefaultBaseModelId $defaultId).id -cne $defaultId) { $failures.Add('Modellwahl: Installer-Default-Fallback') }
+if ([string](Resolve-AgentPackBaseModel -OfferedModels (@($ambiguous) + @(New-SelfTestModel $defaultId)) -BaseModelId 'model-b' -DefaultBaseModelId $defaultId).id -cne 'model-b') { $failures.Add('Modellwahl: Betreiberwahl muss Default schlagen') }
+if ([string]::IsNullOrWhiteSpace($defaultId) -or $null -ne $config.baseModelId) { $failures.Add('Modellwahl: Config baseModelId=null/defaultBaseModelId erwartet') }
+$selection = Get-AgentPackModelSelectionConfig -PackageRoot $PackageRoot
+if ($selection.baseModelId -ne '' -or $selection.defaultBaseModelId -cne $defaultId) { $failures.Add('Modellwahl: Config-Auswertung') }
+$selectionRoot = Join-Path ([IO.Path]::GetTempPath()) ('agentpack-modelsel-' + [guid]::NewGuid().ToString('N'))
+try {
+    New-Item -ItemType Directory -Path (Join-Path $selectionRoot 'Config') -Force | Out-Null
+    '{"baseModelId":"operator/any-model"}' | Set-Content -LiteralPath (Join-Path $selectionRoot 'Config/agent-pack.config.json') -Encoding utf8NoBOM
+    $operatorSelection = Get-AgentPackModelSelectionConfig -PackageRoot $selectionRoot
+    if ($operatorSelection.baseModelId -cne 'operator/any-model' -or $operatorSelection.defaultBaseModelId -ne '') { $failures.Add('Modellwahl: Config baseModelId als Betreiberwahl') }
+} finally { Remove-Item -LiteralPath $selectionRoot -Recurse -Force -ErrorAction SilentlyContinue }
+# Keine konkrete Modell-ID und kein Modellfamilien-Sonderpfad im produktiven Modulcode.
+if ($moduleText -match '(?i)qwen|heretic|llama|mistral|gemma|deepseek') { $failures.Add('Modellfamilien-Literal im Modul') }
+$report = [ordered]@{ version=$version; action='SelfTest'; passed=($failures.Count -eq 0); checks=40; failures=@($failures) }
 $report | ConvertTo-Json -Depth 10
 if ($failures.Count) { throw ('Agent-Pack-SelfTest fehlgeschlagen: ' + ($failures -join '; ')) }
