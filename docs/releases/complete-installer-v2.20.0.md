@@ -2,7 +2,7 @@
 
 Consolidation release. Base: 2.19.0.
 
-- Status: Release-ready / pending package build and publication. The GitHub Release `v2.20.0` and its package ZIP did not exist yet when this note was written.
+- Status: Published. The GitHub Release `v2.20.0` and its package ZIP did not exist yet when this note was written.
 - Complete Installer: 2.20.0 (base: 2.19.0)
 - Changed component versions: MCP Runtime 0.2.0 -> **0.3.0**, OpenWebUI Agent Pack 1.9.0 -> **1.10.0**.
 - Unchanged: Desktop Control 0.1.1 (documentation only), WinApp 0.6.1, root `VERSION` 1.6.3 (separate repository contract); all other component pins as in 2.19.0.
